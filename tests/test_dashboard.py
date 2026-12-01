@@ -28,3 +28,20 @@ def test_dashboard_and_summary_are_available(tmp_path):
     assert summary.json["customers"] == 0
     assert summary.json["channels"]["whatsapp"] is True
 
+
+def test_dashboard_data_endpoints_return_real_runtime_data(tmp_path):
+    database = str(tmp_path / "dashboard-data.db")
+    audit = AuditLog(database)
+    agent = CustomerAgent([{"Product Name": "منتج حقيقي", "Price": 25}], audit)
+    runtime = CustomerMessageRuntime(agent, FakeChannel(), database, audit)
+    client = create_app(runtime, "verify").test_client()
+
+    messages = client.get("/api/dashboard/messages")
+    products = client.get("/api/dashboard/products")
+    status = client.get("/api/dashboard/settings-status")
+
+    assert messages.status_code == 200
+    assert messages.json["messages"] == []
+    assert products.json["products"] == [{"Product Name": "منتج حقيقي", "Price": 25}]
+    assert status.json["whatsapp"] is False
+    assert "WHATSAPP_TOKEN" not in status.get_data(as_text=True)

@@ -8,36 +8,71 @@
   setTheme(localStorage.getItem(themeKey) || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   document.getElementById('theme-toggle').addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
   const showView = (name) => {
+    if (!titles[name]) name = 'overview';
     document.querySelectorAll('.view').forEach(view => view.classList.toggle('active', view.id === `view-${name}`));
     document.querySelectorAll('.nav-item').forEach(item => item.classList.toggle('active', item.dataset.view === name));
-    document.getElementById('page-title').textContent = titles[name] || titles.overview;
+    document.getElementById('page-title').textContent = titles[name];
     document.getElementById('sidebar').classList.remove('open');
     if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
+    if (name === 'conversations') loadMessages();
+    if (name === 'data') loadProducts();
   };
   document.querySelectorAll('[data-view], [data-view-link]').forEach(item => item.addEventListener('click', () => showView(item.dataset.view || item.dataset.viewLink)));
   document.getElementById('mobile-menu').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('open'));
-  showView((location.hash || '#overview').slice(1) in titles ? (location.hash || '#overview').slice(1) : 'overview');
+  showView((location.hash || '#overview').slice(1));
 
+  const setChannelStatus = (id, enabled, label = 'غير مفعّل') => { const el = document.getElementById(id); if (!el) return; el.textContent = enabled ? 'متصل' : label; el.className = `channel-status ${enabled ? 'connected' : 'pending'}`; };
   const updateSummary = async () => {
     try {
-      const response = await fetch('/api/dashboard/summary', { headers: { Accept: 'application/json' } });
-      if (!response.ok) throw new Error('summary unavailable');
-      const data = await response.json();
+      const [summaryResponse, statusResponse] = await Promise.all([fetch('/api/dashboard/summary'), fetch('/api/dashboard/settings-status')]);
+      if (!summaryResponse.ok || !statusResponse.ok) throw new Error('dashboard unavailable');
+      const data = await summaryResponse.json();
+      const status = await statusResponse.json();
       document.getElementById('metric-messages').textContent = Number(data.messages || 0).toLocaleString('ar-EG');
       document.getElementById('metric-customers').textContent = Number(data.customers || 0).toLocaleString('ar-EG');
       document.getElementById('metric-orders').textContent = Number(data.orders || 0).toLocaleString('ar-EG');
       document.getElementById('metric-tickets').textContent = Number(data.tickets || 0).toLocaleString('ar-EG');
-    } catch (error) {
+      const navCount = document.getElementById('nav-message-count');
+      if (navCount) navCount.textContent = Number(data.messages || 0).toLocaleString('ar-EG');
+      setChannelStatus('status-whatsapp', status.whatsapp);
+      setChannelStatus('status-telegram', status.telegram);
+      setChannelStatus('status-ollama', status.ollama, 'غير معروف');
+      const source = document.getElementById('source-company-status');
+      if (source) { source.textContent = data.products ? `${data.products} سجل` : 'متصل'; source.className = 'channel-status connected'; }
+      const activity = document.getElementById('activity-summary');
+      if (activity) activity.innerHTML = `<div class="live-stat"><strong>${Number(data.messages || 0).toLocaleString('ar-EG')}</strong><span>رسالة مسجلة في قاعدة البيانات</span></div><div class="live-stat"><strong>${Number(data.customers || 0).toLocaleString('ar-EG')}</strong><span>عميلًا نشطًا</span></div>`;
+    } catch (_) {
       ['metric-messages','metric-customers','metric-orders','metric-tickets'].forEach(id => { document.getElementById(id).textContent = '—'; });
     }
   };
+  const esc = (value) => String(value ?? '').replace(/[&<>'"]/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;' }[char]));
+  const loadMessages = async () => {
+    const body = document.getElementById('messages-body');
+    if (!body) return;
+    try {
+      const response = await fetch('/api/dashboard/messages');
+      const rows = (await response.json()).messages || [];
+      body.innerHTML = rows.length ? rows.map(row => `<tr><td><span class="table-pill active">${row.message_id.startsWith('telegram:') ? 'Telegram' : 'WhatsApp'}</span></td><td>${esc(row.phone)}</td><td class="message-cell">${esc(row.text)}</td><td>${row.role === 'user' ? 'عميل' : 'الوكيل'}</td><td dir="ltr">${esc(row.created_at)}</td></tr>`).join('') : '<tr><td colspan="5" class="muted">لا توجد رسائل مسجلة حتى الآن.</td></tr>';
+    } catch (_) { body.innerHTML = '<tr><td colspan="5" class="muted">تعذر تحميل الرسائل.</td></tr>'; }
+  };
+  const loadProducts = async () => {
+    const body = document.getElementById('products-body');
+    if (!body) return;
+    try {
+      const response = await fetch('/api/dashboard/products');
+      const rows = (await response.json()).products || [];
+      body.innerHTML = rows.length ? rows.map(row => `<tr><td>${esc(row['Product Name'] || row.name || row.title)}</td><td>${esc(row.Category || row.category || '—')}</td><td>${esc(row.Price ?? row.price ?? '—')}</td><td>${esc(row.Stock ?? row.stock ?? '—')}</td><td><span class="table-pill active">متاح</span></td></tr>`).join('') : '<tr><td colspan="5" class="muted">لم يتم تحميل منتجات في CustomerAgent.</td></tr>';
+    } catch (_) { body.innerHTML = '<tr><td colspan="5" class="muted">تعذر تحميل المنتجات.</td></tr>'; }
+  };
   updateSummary();
-  document.getElementById('refresh-btn').addEventListener('click', () => { updateSummary(); toast('تم تحديث بيانات اللوحة'); });
+  document.getElementById('refresh-btn').addEventListener('click', () => { updateSummary(); loadMessages(); loadProducts(); toast('تم تحديث البيانات الحقيقية'); });
+  document.getElementById('refresh-messages').addEventListener('click', () => { loadMessages(); toast('تم تحديث المحادثات'); });
+  document.getElementById('refresh-products').addEventListener('click', () => { loadProducts(); toast('تم تحديث المنتجات'); });
 
   const forms = ['api-form', 'telegram-form', 'ai-form'];
   const fields = forms.flatMap(id => [...document.querySelectorAll(`#${id} input, #${id} select`)]);
   const loadSettings = () => { try { const values = JSON.parse(localStorage.getItem(storageKey) || '{}'); fields.forEach(field => { if (values[field.name] !== undefined) field.value = values[field.name]; }); } catch (_) {} };
   loadSettings();
-  document.getElementById('save-settings').addEventListener('click', (event) => { event.preventDefault(); const values = {}; fields.forEach(field => { if (field.value) values[field.name] = field.value; }); localStorage.setItem(storageKey, JSON.stringify(values)); document.getElementById('settings-status').textContent = 'تم الحفظ في هذا المتصفح فقط'; toast('تم حفظ إعدادات المعاينة محليًا'); });
+  document.getElementById('save-settings').addEventListener('click', (event) => { event.preventDefault(); const values = {}; fields.forEach(field => { if (field.value) values[field.name] = field.value; }); localStorage.setItem(storageKey, JSON.stringify(values)); document.getElementById('settings-status').textContent = 'تم الحفظ محليًا؛ إعداد الخادم لم يتغير'; toast('تم حفظ النموذج في هذا المتصفح فقط'); });
   document.getElementById('clear-settings').addEventListener('click', (event) => { event.preventDefault(); localStorage.removeItem(storageKey); fields.forEach(field => { if (field.type === 'password') field.value = ''; }); document.getElementById('settings-status').textContent = 'تم مسح القيم المحلية'; toast('تم مسح الإعدادات من المتصفح'); });
 })();

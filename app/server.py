@@ -67,6 +67,38 @@ def create_app(
             "telegram": telegram_runtime is not None,
         }})
 
+    @app.get("/api/dashboard/messages")
+    def dashboard_messages() -> Any:
+        active_runtime = runtime or telegram_runtime
+        database = getattr(active_runtime, "database", "")
+        if not database:
+            return jsonify({"messages": []})
+        with sqlite3.connect(database) as db:
+            db.row_factory = sqlite3.Row
+            rows = db.execute(
+                "SELECT message_id, phone, role, text, created_at FROM messages ORDER BY id DESC LIMIT 100"
+            ).fetchall()
+        return jsonify({"messages": [dict(row) for row in rows]})
+
+    @app.get("/api/dashboard/products")
+    def dashboard_products() -> Any:
+        active_runtime = runtime or telegram_runtime
+        agent = getattr(active_runtime, "agent", None)
+        if hasattr(agent, "customer_agent"):
+            agent = agent.customer_agent
+        products = getattr(agent, "products", []) or []
+        return jsonify({"products": products})
+
+    @app.get("/api/dashboard/settings-status")
+    def dashboard_settings_status() -> Any:
+        return jsonify({
+            "whatsapp": bool(os.getenv("WHATSAPP_TOKEN") and os.getenv("PHONE_NUMBER_ID") and os.getenv("WHATSAPP_APP_SECRET") and os.getenv("WHATSAPP_VERIFY_TOKEN")),
+            "telegram": bool(os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_WEBHOOK_SECRET")),
+            "ollama": bool(os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")),
+            "model": os.getenv("OLLAMA_MODEL", "qwen3:8b"),
+            "database": getattr(runtime or telegram_runtime, "database", ""),
+        })
+
     @app.get("/webhook")
     def verify_webhook() -> Any:
         mode = request.args.get("hub.mode")
