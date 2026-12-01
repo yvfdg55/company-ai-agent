@@ -119,6 +119,22 @@ print(agent.answer("ما التوصيات الإدارية؟", days=30))
 
 The management agent is read-only: it does not send campaigns, change prices or inventory, confirm orders, or perform other business actions. Every recommendation is marked for human review. When Ollama is unavailable, deterministic grounded answers remain available with `agent.answer(question, use_llm=False)`.
 
+### Management HTTP API
+
+To expose the read-only management agent through Flask, set `MANAGEMENT_API_ENABLED=true`, use `MANAGEMENT_DATA_PROVIDER=sqlite` for the local database, and set a strong `MANAGEMENT_AUTH_TOKEN`. Send the token as `Authorization: Bearer <token>` or `X-Management-Token: <token>`:
+
+```bash
+curl -H "Authorization: Bearer $MANAGEMENT_AUTH_TOKEN" \
+  http://127.0.0.1:5000/management/health
+
+curl -X POST -H "Authorization: Bearer $MANAGEMENT_AUTH_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"question":"كم عدد العملاء؟","use_llm":false}' \
+  http://127.0.0.1:5000/management/answer
+```
+
+The endpoints are read-only and require a non-empty management token. They return analytics and recommendations but cannot approve orders, send campaigns, change prices, or change inventory.
+
 ## Agent Platform Foundation
 
 The new `app/` package is the foundation for the company-wide agent platform. It currently includes shared settings, domain models, central policies, an SQLite audit log, a constrained tool registry, product tools, reviewable customer actions, and the first `CustomerAgent`. The customer agent is deliberately limited to product lookup, price-tool integration, support-ticket requests, and reviewable order drafts.
@@ -167,6 +183,6 @@ Company search is a dependency-light lexical hybrid: Arabic diacritic removal an
 
 Audit details are sanitized before storage: secret/token/password/API-key fields and payment/card/bank fields are redacted, and long string values are truncated. This is a logging safeguard, not a substitute for encryption or access control.
 
-Management roles remain restricted by routing policy. If `MANAGEMENT_AUTH_TOKEN` is non-empty, a matching token must also be supplied to `AgentOrchestrator.dispatch(..., actor_role="manager", auth_token=...)`; a role string alone is rejected. Keep the token only in the runtime environment and never commit it. The current Flask webhook exposes customer messaging and health/verification endpoints; management authorization is enforced at the orchestrator boundary rather than by adding an unaudited admin HTTP endpoint.
+Management roles remain restricted by routing policy. If `MANAGEMENT_AUTH_TOKEN` is non-empty, a matching token must also be supplied to `AgentOrchestrator.dispatch(..., actor_role="manager", auth_token=...)`; a role string alone is rejected. Keep the token only in the runtime environment and never commit it. The Flask server also provides authenticated, read-only management health and answer endpoints when `MANAGEMENT_API_ENABLED=true`.
 
 Ollama, WhatsApp Cloud API, Google Sheets, and MySQL are optional runtime integrations. Real credentials, customer data, and production service availability are required for those integrations; the local tests intentionally do not validate network connectivity. Review all drafts and tickets with a human before taking business action.

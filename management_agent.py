@@ -90,6 +90,23 @@ class ManagementDataProvider:
         cutoff = f"-{int(days)} days"
         with sqlite3.connect(self.config.database) as conn:
             conn.row_factory = sqlite3.Row
+            conn.execute("""CREATE TABLE IF NOT EXISTS order_drafts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                phone TEXT NOT NULL,
+                details TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )""")
+            conn.execute("""CREATE TABLE IF NOT EXISTS support_tickets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                phone TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                details TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )""")
             overview = conn.execute(
                 """SELECT COUNT(*) AS total_customers,
                           COALESCE((SELECT COUNT(*) FROM messages WHERE role='user' AND created_at >= datetime('now', ?)), 0) AS messages
@@ -98,12 +115,12 @@ class ManagementDataProvider:
             ).fetchone()
             orders = conn.execute(
                 """SELECT status, COUNT(*) AS total, 0.0 AS value
-                   FROM orders WHERE created_at >= datetime('now', ?) GROUP BY status""",
+                   FROM order_drafts WHERE created_at >= datetime('now', ?) GROUP BY status""",
                 (cutoff,),
             ).fetchall()
             tickets = conn.execute(
                 """SELECT status, COUNT(*) AS total
-                   FROM tickets WHERE created_at >= datetime('now', ?) GROUP BY status""",
+                   FROM support_tickets WHERE created_at >= datetime('now', ?) GROUP BY status""",
                 (cutoff,),
             ).fetchall()
             recent_customers = conn.execute(

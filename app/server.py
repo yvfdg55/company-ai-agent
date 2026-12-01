@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import hmac
 from typing import Any
 
 from flask import Flask, jsonify, request
@@ -13,7 +14,21 @@ from .config import Settings
 from .runtime import CustomerMessageRuntime
 
 
-def create_app(runtime: CustomerMessageRuntime, verify_token: str) -> Flask:
+def _management_token_is_valid(expected: str) -> bool:
+    supplied = request.headers.get("X-Management-Token", "")
+    if not supplied:
+        authorization = request.headers.get("Authorization", "")
+        if authorization.startswith("Bearer "):
+            supplied = authorization[7:]
+    return bool(expected) and hmac.compare_digest(expected, supplied)
+
+
+def create_app(
+    runtime: CustomerMessageRuntime,
+    verify_token: str,
+    management_agent: Any | None = None,
+    management_token: str = "",
+) -> Flask:
     """Create a webhook app around an already configured runtime."""
     app = Flask(__name__)
 
@@ -48,6 +63,31 @@ def create_app(runtime: CustomerMessageRuntime, verify_token: str) -> Flask:
                 handled += 1
         return jsonify({"status": "EVENT_RECEIVED", "handled": handled, "duplicates": duplicates}), 200
 
+    @app.get("/management/health")
+    def management_health() -> Any:
+        if management_agent is None or not _management_token_is_valid(management_token):
+            return jsonify({"error": "management_authentication_required"}), 401
+        provider = getattr(management_agent, "provider", None)
+        health = provider.health() if provider is not None and hasattr(provider, "health") else {"ok": True}
+        return jsonify(health)
+
+    @app.post("/management/answer")
+    def management_answer() -> Any:
+        if management_agent is None or not _management_token_is_valid(management_token):
+            return jsonify({"error": "management_authentication_required"}), 401
+        body = request.get_json(silent=True) or {}
+        question = str(body.get("question", "")).strip()
+        if not question:
+            return jsonify({"error": "question_required"}), 400
+        try:
+            days = int(body.get("days", 30))
+            answer = management_agent.answer(question, days=days, use_llm=bool(body.get("use_llm", True)))
+        except (TypeError, ValueError) as exc:
+            return jsonify({"error": str(exc)}), 400
+        except Exception:
+            return jsonify({"error": "management_data_unavailable"}), 503
+        return jsonify({"answer": answer, "days": days}), 200
+
     return app
 
 
@@ -66,7 +106,12 @@ def create_app_from_environment() -> Flask:
     channel = WhatsAppChannel(token, phone_number_id, app_secret, api_version)
     audit = AuditLog(settings.database)
     runtime = CustomerMessageRuntime(agent, channel, settings.database, audit)
-    return create_app(runtime, verify_token)
+    management_agent = None
+    if os.getenv("MANAGEMENT_API_ENABLED", "false").casefold() == "true":
+        from management_agent import ManagementAgent, ManagementConfig, ManagementDataProvider
+        provider = ManagementDataProvider(ManagementConfig(database=settings.database))
+        management_agent = ManagementAgent(provider)
+    return create_app(runtime, verify_token, management_agent, settings.management_auth_token)
 
 
 if __name__ == "__main__":
