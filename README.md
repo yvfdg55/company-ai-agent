@@ -161,6 +161,12 @@ python scripts/smoke_test.py
 
 The real local launcher is `python scripts/run_webhook.py`; it refuses to start when the required WhatsApp credentials or company data are missing.
 
+### Graphical control center
+
+The Flask server now serves a responsive Arabic control center at `/dashboard`. It includes an overview with live SQLite counts, channel status, conversations, unified data sources, integrations, and a dedicated API settings page. The interface supports light and dark themes and remembers the selected theme.
+
+The API settings form is intentionally safe for a repository-based deployment: secret fields are saved only in the current browser for preview and are never sent back to the server or committed to Git. For real operation, copy the values into the server's `.env` file, then restart the application. The dashboard does not expose secret values through `/api/dashboard/summary`.
+
 ### Telegram
 
 The same customer agent can reply through Telegram. Create a bot with BotFather, set `TELEGRAM_BOT_TOKEN`, and choose a long random `TELEGRAM_WEBHOOK_SECRET`. The application accepts Telegram updates at `POST /telegram/webhook` and validates the `X-Telegram-Bot-Api-Secret-Token` header before processing them.

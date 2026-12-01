@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import os
 import hmac
+import sqlite3
 from typing import Any
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, render_template, request
 
 from .agents.customer_agent import CustomerAgent
 from .audit import AuditLog
@@ -38,6 +39,33 @@ def create_app(
     @app.get("/health")
     def health() -> Any:
         return jsonify({"status": "ok", "service": "company-customer-agent"})
+
+    @app.get("/dashboard")
+    def dashboard() -> Any:
+        return render_template("dashboard.html")
+
+    @app.get("/manus-routes.json")
+    def route_manifest() -> Any:
+        return jsonify({"routes": [
+            {"path": "/dashboard", "title": "مركز التحكم"},
+        ]})
+
+    @app.get("/api/dashboard/summary")
+    def dashboard_summary() -> Any:
+        active_runtime = runtime or telegram_runtime
+        database = getattr(active_runtime, "database", "")
+        counts = {"messages": 0, "customers": 0, "orders": 0, "tickets": 0}
+        if database:
+            with sqlite3.connect(database) as db:
+                for key, table in (("messages", "messages"), ("customers", "customers"), ("orders", "order_drafts"), ("tickets", "support_tickets")):
+                    try:
+                        counts[key] = int(db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+                    except sqlite3.OperationalError:
+                        counts[key] = 0
+        return jsonify({**counts, "channels": {
+            "whatsapp": runtime is not None,
+            "telegram": telegram_runtime is not None,
+        }})
 
     @app.get("/webhook")
     def verify_webhook() -> Any:
