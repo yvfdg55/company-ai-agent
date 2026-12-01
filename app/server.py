@@ -10,6 +10,7 @@ from flask import Flask, jsonify, request
 from .agents.customer_agent import CustomerAgent
 from .audit import AuditLog
 from .channels.whatsapp import WhatsAppChannel
+from .channels.telegram import TelegramChannel
 from .config import Settings
 from .runtime import CustomerMessageRuntime
 
@@ -24,10 +25,12 @@ def _management_token_is_valid(expected: str) -> bool:
 
 
 def create_app(
-    runtime: CustomerMessageRuntime,
+    runtime: CustomerMessageRuntime | None,
     verify_token: str,
     management_agent: Any | None = None,
     management_token: str = "",
+    telegram_runtime: CustomerMessageRuntime | None = None,
+    telegram_secret: str = "",
 ) -> Flask:
     """Create a webhook app around an already configured runtime."""
     app = Flask(__name__)
@@ -47,6 +50,8 @@ def create_app(
 
     @app.post("/webhook")
     def receive_webhook() -> Any:
+        if runtime is None:
+            return jsonify({"error": "whatsapp_not_configured"}), 404
         raw_body = request.get_data()
         signature = request.headers.get("X-Hub-Signature-256", "")
         if not runtime.channel.verify_signature(raw_body, signature):
@@ -57,6 +62,26 @@ def create_app(
         duplicates = 0
         for message in messages:
             answer = runtime.handle(message)
+            if answer is None:
+                duplicates += 1
+            else:
+                handled += 1
+        return jsonify({"status": "EVENT_RECEIVED", "handled": handled, "duplicates": duplicates}), 200
+
+    @app.post("/telegram/webhook")
+    def receive_telegram_webhook() -> Any:
+        if telegram_runtime is None:
+            return jsonify({"error": "telegram_not_configured"}), 404
+        raw_body = request.get_data()
+        signature = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+        if not telegram_runtime.channel.verify_signature(raw_body, signature) or not hmac.compare_digest(telegram_secret, signature):
+            return jsonify({"error": "unauthorized"}), 401
+        body = request.get_json(silent=True) or {}
+        messages = telegram_runtime.channel.parse_messages(body)
+        handled = 0
+        duplicates = 0
+        for message in messages:
+            answer = telegram_runtime.handle(message)
             if answer is None:
                 duplicates += 1
             else:
@@ -100,18 +125,28 @@ def create_app_from_environment() -> Flask:
     app_secret = os.getenv("WHATSAPP_APP_SECRET", "")
     verify_token = os.getenv("WHATSAPP_VERIFY_TOKEN", "")
     api_version = os.getenv("WA_API_VERSION", "v20.0")
-    if not all([token, phone_number_id, app_secret, verify_token]):
-        raise RuntimeError("WHATSAPP_TOKEN, PHONE_NUMBER_ID, WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN are required")
     agent = CustomerAgent.from_settings(settings)
-    channel = WhatsAppChannel(token, phone_number_id, app_secret, api_version)
     audit = AuditLog(settings.database)
-    runtime = CustomerMessageRuntime(agent, channel, settings.database, audit)
+    runtime = None
+    if any([token, phone_number_id, app_secret, verify_token]):
+        if not all([token, phone_number_id, app_secret, verify_token]):
+            raise RuntimeError("WhatsApp configuration is incomplete: set WHATSAPP_TOKEN, PHONE_NUMBER_ID, WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN")
+        runtime = CustomerMessageRuntime(agent, WhatsAppChannel(token, phone_number_id, app_secret, api_version), settings.database, audit)
+    telegram_runtime = None
+    telegram_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    telegram_secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "")
+    if any([telegram_token, telegram_secret]):
+        if not all([telegram_token, telegram_secret]):
+            raise RuntimeError("Telegram configuration is incomplete: set TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET")
+        telegram_runtime = CustomerMessageRuntime(agent, TelegramChannel(telegram_token, telegram_secret), settings.database, audit)
+    if runtime is None and telegram_runtime is None:
+        raise RuntimeError("Configure WhatsApp or Telegram credentials")
     management_agent = None
     if os.getenv("MANAGEMENT_API_ENABLED", "false").casefold() == "true":
         from management_agent import ManagementAgent, ManagementConfig, ManagementDataProvider
         provider = ManagementDataProvider(ManagementConfig(database=settings.database))
         management_agent = ManagementAgent(provider)
-    return create_app(runtime, verify_token, management_agent, settings.management_auth_token)
+    return create_app(runtime, verify_token, management_agent, settings.management_auth_token, telegram_runtime, telegram_secret)
 
 
 if __name__ == "__main__":

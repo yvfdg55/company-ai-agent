@@ -161,6 +161,25 @@ python scripts/smoke_test.py
 
 The real local launcher is `python scripts/run_webhook.py`; it refuses to start when the required WhatsApp credentials or company data are missing.
 
+### Telegram
+
+The same customer agent can reply through Telegram. Create a bot with BotFather, set `TELEGRAM_BOT_TOKEN`, and choose a long random `TELEGRAM_WEBHOOK_SECRET`. The application accepts Telegram updates at `POST /telegram/webhook` and validates the `X-Telegram-Bot-Api-Secret-Token` header before processing them.
+
+```env
+TELEGRAM_BOT_TOKEN=123456:replace_me
+TELEGRAM_WEBHOOK_SECRET=replace_with_a_long_random_secret
+```
+
+After deploying the application at an HTTPS URL, register the webhook:
+
+```bash
+curl -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
+  -d "url=https://your-domain.example/telegram/webhook" \
+  -d "secret_token=$TELEGRAM_WEBHOOK_SECRET"
+```
+
+WhatsApp and Telegram can be enabled together. Both channels use the same customer agent, database, duplicate-message protection, reviewable order drafts, and support-ticket tools. Telegram text messages are limited to the Bot API's 4096-character message size when sent.
+
 Company product data must include `Product Name` and `Price`; `Stock`, `Category`, `Updated`, and `Description` are optional. The validator rejects empty product names and invalid or negative prices. To create a separate local sample workbook without overwriting a real file, run `python scripts/create_sample_company.py`; it creates [sample_company.xlsx](./sample_company.xlsx).
 
 ## Unified Data Layer
