@@ -165,7 +165,22 @@ Company product data must include `Product Name` and `Price`; `Stock`, `Category
 
 ## Unified Data Layer
 
-`app/data/manager.py` and `app/data/connectors.py` provide the first unified data layer. They normalize rows and document pages into `UnifiedRecord` objects that retain source, type, structured fields, metadata, confidence, and stable IDs. The current connectors support Excel, CSV, JSON, SQLite, MySQL, PDF, and DOCX. Use `DataSourceManager.ingest_file(...)`, `ingest_sqlite(...)`, or `ingest_mysql(...)`, then search with `DataSourceManager.search(...)`. Image OCR, audio transcription, and external API connectors remain later adapters rather than being silently treated as text files.
+`app/data/manager.py` and `app/data/connectors.py` provide the unified data layer. They normalize rows, documents, OCR text, transcripts, and API objects into `UnifiedRecord` objects that retain source, type, structured fields, metadata, confidence, and stable IDs. The connectors support Excel, CSV, JSON, SQLite, MySQL, PDF, DOCX, images, audio, video, and JSON HTTP APIs.
+
+Examples:
+
+```python
+from app.data.manager import DataSourceManager
+
+manager = DataSourceManager()
+manager.ingest_file("products.xlsx", data_type="product")
+manager.ingest_file("menu.jpg", data_type="menu", ocr=my_ocr_function)
+manager.ingest_file("customer_call.wav", transcriber=my_transcriber)
+manager.ingest_api("https://example.test/products", data_type="product", headers={"Authorization": "Bearer ..."})
+results = manager.search("السعر والمنتجات")
+```
+
+OCR and speech-to-text are deliberately injected adapters. This keeps the core package usable without heavyweight model downloads and prevents the system from claiming that an image or audio file is searchable when no extractor has been configured. API ingestion accepts JSON objects, arrays, or a `data`/`records` array and is read-only.
 
 ## Development, tests, and operational limits
 

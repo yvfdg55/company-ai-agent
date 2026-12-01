@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any
+from typing import Any, Callable
 
-from .connectors import load_file, load_mysql, load_sqlite
+from .connectors import load_api, load_file, load_mysql, load_sqlite
 from .unified import UnifiedRecord
 from ..search import rank_records
 
@@ -19,8 +19,16 @@ class DataSourceManager:
         self.records.extend(new_records)
         return len(new_records)
 
-    def ingest_file(self, path: str, data_type: str = "record") -> int:
-        return self.add(load_file(path, data_type))
+    def ingest_file(self, path: str, data_type: str = "record", ocr: Callable[[str], str] | None = None,
+                    transcriber: Callable[[str], str] | None = None) -> int:
+        return self.add(load_file(path, data_type, ocr=ocr, transcriber=transcriber))
+
+    def ingest_api(self, url: str, data_type: str = "api_record", headers: dict[str, str] | None = None,
+                   params: dict[str, Any] | None = None, timeout: int = 30, session: Any = None) -> int:
+        kwargs = {"data_type": data_type, "headers": headers, "params": params, "timeout": timeout}
+        if session is not None:
+            kwargs["session"] = session
+        return self.add(load_api(url, **kwargs))
 
     def ingest_sqlite(self, path: str, tables: list[str] | None = None) -> int:
         return self.add(load_sqlite(path, tables))

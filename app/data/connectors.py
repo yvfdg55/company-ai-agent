@@ -4,9 +4,12 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import mimetypes
 import sqlite3
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
+
+import requests
 
 from .unified import UnifiedRecord
 
@@ -75,6 +78,51 @@ def load_docx(path: str, data_type: str = "document") -> list[UnifiedRecord]:
     return [_record(path, data_type, Path(path).stem, content, {}, {"file_name": Path(path).name})]
 
 
+def load_image(path: str, data_type: str = "image", ocr: Callable[[str], str] | None = None) -> list[UnifiedRecord]:
+    """Load an image as an OCR-backed record.
+
+    OCR is optional so the core package remains lightweight. Pass an OCR
+    callable in production (for example a Tesseract or cloud OCR adapter).
+    Without one, the record still carries safe file metadata and an empty
+    text body instead of pretending that pixels are searchable text.
+    """
+    file_path = Path(path)
+    text = ocr(str(file_path)).strip() if ocr else ""
+    mime = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+    return [_record(path, data_type, file_path.name, text, {}, {"file_name": file_path.name, "mime_type": mime, "ocr": bool(ocr)})]
+
+
+def load_transcript(path: str, data_type: str = "transcript", transcriber: Callable[[str], str] | None = None) -> list[UnifiedRecord]:
+    """Load audio or video through an injected speech-to-text adapter."""
+    if transcriber is None:
+        raise RuntimeError("Audio/video ingestion requires a transcriber callable")
+    file_path = Path(path)
+    text = str(transcriber(str(file_path))).strip()
+    mime = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+    return [_record(path, data_type, file_path.name, text, {}, {"file_name": file_path.name, "mime_type": mime, "transcribed": True})]
+
+
+def load_api(url: str, data_type: str = "api_record", headers: dict[str, str] | None = None,
+             params: dict[str, Any] | None = None, timeout: int = 30, session: Any = requests) -> list[UnifiedRecord]:
+    """Fetch JSON from an HTTP API and normalize object/list responses."""
+    if not url.startswith(("https://", "http://")):
+        raise ValueError("API URL must use http:// or https://")
+    if timeout < 1 or timeout > 300:
+        raise ValueError("timeout must be between 1 and 300 seconds")
+    response = session.get(url, headers=headers or {}, params=params or {}, timeout=timeout)
+    response.raise_for_status()
+    payload = response.json()
+    if isinstance(payload, list):
+        rows = payload
+    elif isinstance(payload, dict):
+        rows = payload.get("records", payload.get("data", [payload]))
+    else:
+        raise ValueError("API response must be a JSON object or array")
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("API response records must be JSON objects")
+    return records_from_rows(rows, url, data_type)
+
+
 def load_sqlite(path: str, tables: list[str] | None = None) -> list[UnifiedRecord]:
     with sqlite3.connect(path) as db:
         db.row_factory = sqlite3.Row
@@ -115,9 +163,14 @@ def load_mysql(config: dict[str, Any], tables: list[str] | None = None) -> list[
         connection.close()
 
 
-def load_file(path: str, data_type: str = "record") -> list[UnifiedRecord]:
+def load_file(path: str, data_type: str = "record", ocr: Callable[[str], str] | None = None,
+              transcriber: Callable[[str], str] | None = None) -> list[UnifiedRecord]:
     suffix = Path(path).suffix.casefold()
     loaders = {".csv": load_csv, ".json": load_json, ".xlsx": load_excel, ".xlsm": load_excel, ".pdf": load_pdf, ".docx": load_docx}
     if suffix not in loaders:
+        if suffix in {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}:
+            return load_image(path, data_type, ocr)
+        if suffix in {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".mp4", ".mov", ".webm", ".mkv"}:
+            return load_transcript(path, "video_transcript" if suffix in {".mp4", ".mov", ".webm", ".mkv"} else "audio_transcript", transcriber)
         raise ValueError(f"Unsupported data source: {suffix}")
     return loaders[suffix](path, data_type)
