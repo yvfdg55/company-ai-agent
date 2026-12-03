@@ -63,3 +63,17 @@ def test_dashboard_can_create_and_read_a_product(tmp_path):
         "Stock": "متاح", "Description": ""
     }]
     assert runtime.agent.products[-1]["Product Name"] == "باقة أعمال"
+
+
+def test_data_status_reports_unconfigured_sources_truthfully(tmp_path, monkeypatch):
+    database = str(tmp_path / "dashboard-status.db")
+    audit = AuditLog(database)
+    runtime = CustomerMessageRuntime(CustomerAgent([], audit), FakeChannel(), database, audit)
+    monkeypatch.delenv("DATA_API_URL", raising=False)
+    client = create_app(runtime, "verify").test_client()
+
+    status = client.get("/api/dashboard/data-status")
+    assert status.status_code == 200
+    assert status.json["company_file"]["records"] == 0
+    assert status.json["json_api"]["configured"] is False
+    assert client.post("/api/dashboard/products/sync").status_code == 400

@@ -5,9 +5,11 @@ import os
 import hmac
 import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from flask import Flask, jsonify, render_template, request
+import requests
 
 from .agents.customer_agent import CustomerAgent
 from .audit import AuditLog
@@ -112,7 +114,72 @@ def create_app(
                         "Stock": row[3], "Description": row[4]
                     })
                     existing.add(key)
-        return jsonify({"products": products})
+        company_file_exists = Path(os.getenv("EXCEL_FILE", "company.xlsx")).expanduser().exists()
+        source = "company_data" if company_file_exists and products else ("database" if products else "none")
+        return jsonify({"products": products, "source": source})
+
+    @app.get("/api/dashboard/data-status")
+    def dashboard_data_status() -> Any:
+        active_runtime = runtime or telegram_runtime
+        database = getattr(active_runtime, "database", "")
+        agent = getattr(active_runtime, "agent", None)
+        products = list(getattr(agent, "products", []) or [])
+        company_file = os.getenv("EXCEL_FILE", "company.xlsx")
+        api_url = os.getenv("DATA_API_URL", "").strip()
+        return jsonify({
+            "company_file": {"configured": bool(company_file), "exists": Path(company_file).expanduser().exists(), "records": len(products)},
+            "database": {"configured": bool(database), "exists": bool(database and Path(database).expanduser().exists())},
+            "json_api": {"configured": bool(api_url), "url": api_url if api_url else "", "records": 0},
+        })
+
+    @app.post("/api/dashboard/products/sync")
+    def sync_dashboard_products() -> Any:
+        if management_token and not _management_token_is_valid(management_token):
+            return jsonify({"error": "management_authentication_required"}), 401
+        api_url = os.getenv("DATA_API_URL", "").strip()
+        if not api_url:
+            return jsonify({"error": "DATA_API_URL_not_configured"}), 400
+        headers = {}
+        key_env = os.getenv("DATA_API_KEY_ENV", "").strip()
+        if key_env and os.getenv(key_env):
+            headers["Authorization"] = f"Bearer {os.getenv(key_env)}"
+        try:
+            response = requests.get(api_url, headers=headers, timeout=int(os.getenv("DATA_API_TIMEOUT", "20")))
+            response.raise_for_status()
+            payload = response.json()
+        except (requests.RequestException, ValueError) as exc:
+            return jsonify({"error": "data_api_unavailable", "detail": str(exc)}), 502
+        records = payload.get("data", payload.get("records", payload)) if isinstance(payload, dict) else payload
+        if not isinstance(records, list):
+            return jsonify({"error": "data_api_must_return_array"}), 400
+        active_runtime = runtime or telegram_runtime
+        agent = getattr(active_runtime, "agent", None)
+        database = getattr(active_runtime, "database", "")
+        imported = 0
+        if database:
+            with sqlite3.connect(database) as db:
+                db.execute("""CREATE TABLE IF NOT EXISTS dashboard_products (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, product_name TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT '', price REAL NOT NULL,
+                    stock TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+                )""")
+                for item in records:
+                    if not isinstance(item, dict):
+                        continue
+                    name = str(item.get("Product Name", item.get("name", item.get("title", "")))).strip()
+                    if not name:
+                        continue
+                    try:
+                        price = float(item.get("Price", item.get("price", 0)))
+                    except (TypeError, ValueError):
+                        continue
+                    product = {"Product Name": name, "Category": str(item.get("Category", item.get("category", ""))), "Price": price, "Stock": str(item.get("Stock", item.get("stock", ""))), "Description": str(item.get("Description", item.get("description", "")))}
+                    db.execute("INSERT INTO dashboard_products(product_name, category, price, stock, description, created_at) VALUES (?, ?, ?, ?, ?, ?)", (product["Product Name"], product["Category"], product["Price"], product["Stock"], product["Description"], datetime.now(timezone.utc).isoformat()))
+                    if hasattr(agent, "products"):
+                        agent.products.append(product)
+                    imported += 1
+                db.commit()
+        return jsonify({"status": "synced", "imported": imported}), 200
 
     @app.post("/api/dashboard/products")
     def add_dashboard_product() -> Any:

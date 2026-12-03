@@ -199,6 +199,22 @@ immediately, and are loaded again when the agent restarts. When
 `MANAGEMENT_AUTH_TOKEN` is configured, product creation requires the same
 management token.
 
+The page does not claim that a source is connected merely because its card is
+visible. It reports zero records as unconnected and can synchronize a real
+JSON source when the server is configured with `DATA_API_URL` (the endpoint may
+return an array, or an object containing `data`/`records`):
+
+```env
+DATA_API_URL=https://your-data-service.example/v1/products
+DATA_API_KEY_ENV=COMPANY_DATA_API_KEY
+DATA_API_TIMEOUT=20
+COMPANY_DATA_API_KEY=keep-this-only-in-the-runtime-environment
+```
+
+Use **مزامنة المصدر** on the Data page. The response records are validated for
+product name and numeric price, stored in SQLite, and made available to the
+running agent. API keys are read only from the server environment.
+
 ### Telegram
 
 The same customer agent can reply through Telegram. Create a bot with BotFather, set `TELEGRAM_BOT_TOKEN`, and choose a long random `TELEGRAM_WEBHOOK_SECRET`. The application accepts Telegram updates at `POST /telegram/webhook` and validates the `X-Telegram-Bot-Api-Secret-Token` header before processing them.

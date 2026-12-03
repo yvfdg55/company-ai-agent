@@ -24,10 +24,11 @@
   const setChannelStatus = (id, enabled, label = 'غير مفعّل') => { const el = document.getElementById(id); if (!el) return; el.textContent = enabled ? 'متصل' : label; el.className = `channel-status ${enabled ? 'connected' : 'pending'}`; };
   const updateSummary = async () => {
     try {
-      const [summaryResponse, statusResponse] = await Promise.all([fetch('/api/dashboard/summary'), fetch('/api/dashboard/settings-status')]);
-      if (!summaryResponse.ok || !statusResponse.ok) throw new Error('dashboard unavailable');
+      const [summaryResponse, statusResponse, dataStatusResponse] = await Promise.all([fetch('/api/dashboard/summary'), fetch('/api/dashboard/settings-status'), fetch('/api/dashboard/data-status')]);
+      if (!summaryResponse.ok || !statusResponse.ok || !dataStatusResponse.ok) throw new Error('dashboard unavailable');
       const data = await summaryResponse.json();
       const status = await statusResponse.json();
+      const dataStatus = await dataStatusResponse.json();
       document.getElementById('metric-messages').textContent = Number(data.messages || 0).toLocaleString('ar-EG');
       document.getElementById('metric-customers').textContent = Number(data.customers || 0).toLocaleString('ar-EG');
       document.getElementById('metric-orders').textContent = Number(data.orders || 0).toLocaleString('ar-EG');
@@ -39,7 +40,9 @@
       setChannelStatus('status-ollama', status.ollama, 'غير معروف');
       setChannelStatus('status-external-api', status.external_api, 'غير مفعّل');
       const source = document.getElementById('source-company-status');
-      if (source) { source.textContent = data.products ? `${data.products} سجل` : 'متصل'; source.className = 'channel-status connected'; }
+      if (source) { const records = Number(dataStatus.company_file.records || 0); source.textContent = records ? `${records} سجل` : 'غير متصل'; source.className = `channel-status ${records ? 'connected' : 'pending'}`; }
+      const jsonSource = document.getElementById('source-json-status');
+      if (jsonSource) { jsonSource.textContent = dataStatus.json_api.configured ? 'جاهز للمزامنة' : 'غير مفعّل'; jsonSource.className = `channel-status ${dataStatus.json_api.configured ? 'connected' : 'pending'}`; }
       const activity = document.getElementById('activity-summary');
       if (activity) activity.innerHTML = `<div class="live-stat"><strong>${Number(data.messages || 0).toLocaleString('ar-EG')}</strong><span>رسالة مسجلة في قاعدة البيانات</span></div><div class="live-stat"><strong>${Number(data.customers || 0).toLocaleString('ar-EG')}</strong><span>عميلًا نشطًا</span></div>`;
     } catch (_) {
@@ -84,6 +87,17 @@
   document.getElementById('refresh-btn').addEventListener('click', () => { updateSummary(); loadMessages(); loadProducts(); toast('تم تحديث البيانات الحقيقية'); });
   document.getElementById('refresh-messages').addEventListener('click', () => { loadMessages(); toast('تم تحديث المحادثات'); });
   document.getElementById('refresh-products').addEventListener('click', () => { loadProducts(); toast('تم تحديث المنتجات'); });
+  const syncDataApi = document.getElementById('sync-data-api');
+  if (syncDataApi) syncDataApi.addEventListener('click', async () => {
+    syncDataApi.disabled = true;
+    try {
+      const response = await fetch('/api/dashboard/products/sync', { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'تعذر الاتصال بالمصدر');
+      await loadProducts(); updateSummary(); toast(`تمت مزامنة ${result.imported} سجل`);
+    } catch (error) { toast(error.message === 'DATA_API_URL_not_configured' ? 'اضبط DATA_API_URL في ملف الخادم أولًا' : `تعذر المزامنة: ${error.message}`); }
+    finally { syncDataApi.disabled = false; }
+  });
 
   const forms = ['api-form', 'telegram-form', 'ai-form'];
   const fields = forms.flatMap(id => [...document.querySelectorAll(`#${id} input, #${id} select`)]);
