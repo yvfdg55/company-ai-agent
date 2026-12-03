@@ -4,6 +4,9 @@ from __future__ import annotations
 import os
 import hmac
 import sqlite3
+import csv
+import io
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -222,6 +225,69 @@ def create_app(
                 imported += 1
             db.commit()
         return jsonify({"status": "imported", "imported": imported, "rejected": rejected}), 201
+
+    @app.post("/api/dashboard/products/import-file")
+    def import_dashboard_product_file() -> Any:
+        if management_token and not _management_token_is_valid(management_token):
+            return jsonify({"error": "management_authentication_required"}), 401
+        upload = request.files.get("file")
+        if upload is None or not upload.filename:
+            return jsonify({"error": "file_required"}), 400
+        if request.content_length and request.content_length > 10 * 1024 * 1024:
+            return jsonify({"error": "file_too_large"}), 413
+        suffix = Path(upload.filename).suffix.lower()
+        try:
+            if suffix == ".json":
+                payload = json.load(upload.stream)
+                records = payload.get("data", payload.get("records", payload)) if isinstance(payload, dict) else payload
+            elif suffix == ".csv":
+                text = io.TextIOWrapper(upload.stream, encoding="utf-8-sig")
+                records = list(csv.DictReader(text))
+            elif suffix in {".xlsx", ".xlsm"}:
+                from openpyxl import load_workbook
+                workbook = load_workbook(upload.stream, read_only=True, data_only=True)
+                rows = list(workbook.active.iter_rows(values_only=True))
+                workbook.close()
+                headers = [str(value or "").strip() for value in (rows[0] if rows else [])]
+                records = [{headers[i]: row[i] if i < len(row) else "" for i in range(len(headers)) if headers[i]} for row in rows[1:]]
+            else:
+                return jsonify({"error": "unsupported_file_type", "allowed": [".json", ".csv", ".xlsx", ".xlsm"]}), 400
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError, KeyError) as exc:
+            return jsonify({"error": "file_parse_error", "detail": str(exc)}), 400
+        if not isinstance(records, list):
+            return jsonify({"error": "file_must_contain_array"}), 400
+        active_runtime = runtime or telegram_runtime
+        database = getattr(active_runtime, "database", "")
+        agent = getattr(active_runtime, "agent", None)
+        if not database:
+            return jsonify({"error": "database_unavailable"}), 503
+        imported = rejected = 0
+        with sqlite3.connect(database) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS dashboard_products (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, product_name TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT '', price REAL NOT NULL,
+                stock TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+            )""")
+            for item in records:
+                if not isinstance(item, dict):
+                    rejected += 1
+                    continue
+                name = str(item.get("Product Name", item.get("name", item.get("title", "")))).strip()
+                try:
+                    price = float(item.get("Price", item.get("price")))
+                except (TypeError, ValueError):
+                    rejected += 1
+                    continue
+                if not name or price < 0:
+                    rejected += 1
+                    continue
+                product = {"Product Name": name, "Category": str(item.get("Category", item.get("category", ""))).strip(), "Price": price, "Stock": str(item.get("Stock", item.get("stock", ""))).strip(), "Description": str(item.get("Description", item.get("description", ""))).strip()}
+                db.execute("INSERT INTO dashboard_products(product_name, category, price, stock, description, created_at) VALUES (?, ?, ?, ?, ?, ?)", (product["Product Name"], product["Category"], product["Price"], product["Stock"], product["Description"], datetime.now(timezone.utc).isoformat()))
+                if hasattr(agent, "products"):
+                    agent.products.append(product)
+                imported += 1
+            db.commit()
+        return jsonify({"status": "imported", "filename": upload.filename, "imported": imported, "rejected": rejected}), 201
 
     @app.post("/api/dashboard/products")
     def add_dashboard_product() -> Any:

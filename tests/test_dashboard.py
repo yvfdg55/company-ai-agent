@@ -1,3 +1,5 @@
+import io
+
 from app.agents.customer_agent import CustomerAgent
 from app.audit import AuditLog
 from app.channels.whatsapp import WhatsAppChannel
@@ -92,3 +94,17 @@ def test_dashboard_imports_multiple_products_from_json(tmp_path):
     assert response.status_code == 201
     assert response.json == {"status": "imported", "imported": 1, "rejected": 1}
     assert len(client.get("/api/dashboard/products").json["products"]) == 1
+
+
+def test_dashboard_imports_external_json_file(tmp_path):
+    database = str(tmp_path / "dashboard-file.db")
+    audit = AuditLog(database)
+    runtime = CustomerMessageRuntime(CustomerAgent([], audit), FakeChannel(), database, audit)
+    client = create_app(runtime, "verify").test_client()
+
+    response = client.post("/api/dashboard/products/import-file", data={
+        "file": (io.BytesIO('[{"name":"ملف خارجي","price":55,"stock":8}]'.encode("utf-8")), "products.json")
+    }, content_type="multipart/form-data")
+    assert response.status_code == 201
+    assert response.json["imported"] == 1
+    assert client.get("/api/dashboard/products").json["products"][0]["Product Name"] == "ملف خارجي"

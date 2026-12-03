@@ -203,6 +203,11 @@ The same page also supports bulk entry through `POST /api/dashboard/products/imp
 Paste a JSON array of products, or an object with a `data`/`records` array;
 valid rows are saved and invalid rows are reported without stopping the import.
 
+External files can be uploaded from the same page in JSON, CSV, XLSX, or XLSM
+format through `POST /api/dashboard/products/import-file`. Uploads are limited
+to 10 MB, parsed in memory, validated, and stored as normalized product rows;
+the original file is not committed or retained by the application.
+
 The page does not claim that a source is connected merely because its card is
 visible. It reports zero records as unconnected and can synchronize a real
 JSON source when the server is configured with `DATA_API_URL` (the endpoint may

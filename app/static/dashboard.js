@@ -96,6 +96,20 @@
       bulkDataForm.reset(); await loadProducts(); updateSummary(); toast('تمت إضافة البيانات');
     } catch (error) { status.textContent = `تعذر الاستيراد: ${error.message}`; }
   });
+  const fileDataForm = document.getElementById('file-data-form');
+  if (fileDataForm) fileDataForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const status = document.getElementById('file-data-status');
+    const fileInput = document.getElementById('data-file');
+    if (!fileInput.files.length) { status.textContent = 'اختر ملفًا أولًا'; return; }
+    try {
+      const response = await fetch('/api/dashboard/products/import-file', { method: 'POST', body: new FormData(fileDataForm) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'تعذر رفع الملف');
+      status.textContent = `تم استيراد ${result.imported} سجل ورفض ${result.rejected}`;
+      fileDataForm.reset(); await loadProducts(); updateSummary(); toast('تم رفع ملف البيانات');
+    } catch (error) { status.textContent = `تعذر رفع الملف: ${error.message}`; }
+  });
   updateSummary();
   document.getElementById('refresh-btn').addEventListener('click', () => { updateSummary(); loadMessages(); loadProducts(); toast('تم تحديث البيانات الحقيقية'); });
   document.getElementById('refresh-messages').addEventListener('click', () => { loadMessages(); toast('تم تحديث المحادثات'); });
