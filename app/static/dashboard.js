@@ -65,6 +65,21 @@
       body.innerHTML = rows.length ? rows.map(row => `<tr><td>${esc(row['Product Name'] || row.name || row.title)}</td><td>${esc(row.Category || row.category || '—')}</td><td>${esc(row.Price ?? row.price ?? '—')}</td><td>${esc(row.Stock ?? row.stock ?? '—')}</td><td><span class="table-pill active">متاح</span></td></tr>`).join('') : '<tr><td colspan="5" class="muted">لم يتم تحميل منتجات في CustomerAgent.</td></tr>';
     } catch (_) { body.innerHTML = '<tr><td colspan="5" class="muted">تعذر تحميل المنتجات.</td></tr>'; }
   };
+  const productForm = document.getElementById('product-form');
+  if (productForm) productForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const status = document.getElementById('product-form-status');
+    const values = Object.fromEntries(new FormData(productForm).entries());
+    try {
+      const response = await fetch('/api/dashboard/products', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'تعذر الحفظ');
+      productForm.reset();
+      status.textContent = 'تم حفظ المنتج في SQLite وأصبح متاحًا للوكيل';
+      await loadProducts();
+      toast('تمت إضافة المنتج');
+    } catch (error) { status.textContent = `تعذر الحفظ: ${error.message}`; }
+  });
   updateSummary();
   document.getElementById('refresh-btn').addEventListener('click', () => { updateSummary(); loadMessages(); loadProducts(); toast('تم تحديث البيانات الحقيقية'); });
   document.getElementById('refresh-messages').addEventListener('click', () => { loadMessages(); toast('تم تحديث المحادثات'); });

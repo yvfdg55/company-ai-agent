@@ -1,6 +1,7 @@
 """First company agent: controlled customer-response agent."""
 from __future__ import annotations
 
+import sqlite3
 from typing import Any, Iterable
 
 from ..audit import AuditLog
@@ -42,7 +43,19 @@ class CustomerAgent:
             llm = ExternalAPIProvider(provider_settings)
         else:
             llm = OllamaClient(settings.ollama_url, settings.ollama_model)
-        return cls(store.all(), AuditLog(settings.database), llm=llm)
+        agent = cls(store.all(), AuditLog(settings.database), llm=llm)
+        try:
+            with sqlite3.connect(settings.database) as db:
+                rows = db.execute(
+                    "SELECT product_name, category, price, stock, description FROM dashboard_products ORDER BY id"
+                ).fetchall()
+            existing = {(str(item.get("Product Name", "")), str(item.get("Price", ""))) for item in agent.products}
+            for row in rows:
+                if (row[0], str(row[2])) not in existing:
+                    agent.products.append({"Product Name": row[0], "Category": row[1], "Price": row[2], "Stock": row[3], "Description": row[4]})
+        except sqlite3.OperationalError:
+            pass
+        return agent
 
     def respond(self, message: IncomingMessage) -> str:
         text = message.text.strip()

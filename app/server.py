@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import hmac
 import sqlite3
+from datetime import datetime, timezone
 from typing import Any
 
 from flask import Flask, jsonify, render_template, request
@@ -86,8 +87,76 @@ def create_app(
         agent = getattr(active_runtime, "agent", None)
         if hasattr(agent, "customer_agent"):
             agent = agent.customer_agent
-        products = getattr(agent, "products", []) or []
+        database = getattr(active_runtime, "database", "")
+        products = list(getattr(agent, "products", []) or [])
+        if database:
+            with sqlite3.connect(database) as db:
+                db.execute("""CREATE TABLE IF NOT EXISTS dashboard_products (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    product_name TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT '',
+                    price REAL NOT NULL,
+                    stock TEXT NOT NULL DEFAULT '',
+                    description TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                )""")
+                rows = db.execute(
+                    "SELECT product_name, category, price, stock, description FROM dashboard_products ORDER BY id"
+                ).fetchall()
+            existing = {(str(item.get("Product Name", item.get("product_name", ""))), str(item.get("Price", item.get("price", "")))) for item in products}
+            for row in rows:
+                key = (row[0], str(row[2]))
+                if key not in existing:
+                    products.append({
+                        "Product Name": row[0], "Category": row[1], "Price": row[2],
+                        "Stock": row[3], "Description": row[4]
+                    })
+                    existing.add(key)
         return jsonify({"products": products})
+
+    @app.post("/api/dashboard/products")
+    def add_dashboard_product() -> Any:
+        if management_token and not _management_token_is_valid(management_token):
+            return jsonify({"error": "management_authentication_required"}), 401
+        active_runtime = runtime or telegram_runtime
+        database = getattr(active_runtime, "database", "")
+        if not database:
+            return jsonify({"error": "database_unavailable"}), 503
+        body = request.get_json(silent=True) or {}
+        name = str(body.get("product_name", body.get("Product Name", ""))).strip()
+        category = str(body.get("category", body.get("Category", ""))).strip()
+        description = str(body.get("description", body.get("Description", ""))).strip()
+        stock = str(body.get("stock", body.get("Stock", ""))).strip()
+        try:
+            price = float(body.get("price", body.get("Price")))
+        except (TypeError, ValueError):
+            return jsonify({"error": "price_must_be_numeric"}), 400
+        if not name:
+            return jsonify({"error": "product_name_required"}), 400
+        if price < 0:
+            return jsonify({"error": "price_must_be_non_negative"}), 400
+        created_at = datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(database) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS dashboard_products (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                product_name TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT '',
+                price REAL NOT NULL,
+                stock TEXT NOT NULL DEFAULT '',
+                description TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            )""")
+            db.execute(
+                "INSERT INTO dashboard_products(product_name, category, price, stock, description, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (name, category, price, stock, description, created_at),
+            )
+            db.commit()
+        agent = getattr(active_runtime, "agent", None)
+        if hasattr(agent, "customer_agent"):
+            agent = agent.customer_agent
+        if hasattr(agent, "products"):
+            agent.products.append({"Product Name": name, "Category": category, "Price": price, "Stock": stock, "Description": description})
+        return jsonify({"status": "created", "product": {"Product Name": name, "Category": category, "Price": price, "Stock": stock, "Description": description}}), 201
 
     @app.get("/api/dashboard/settings-status")
     def dashboard_settings_status() -> Any:

@@ -191,6 +191,14 @@ The Flask server now serves a responsive Arabic control center at `/dashboard`. 
 
 The API settings form is intentionally safe for a repository-based deployment: secret fields are saved only in the current browser for preview and are never sent back to the server or committed to Git. For real operation, copy the values into the server's `.env` file, then restart the application. The dashboard does not expose secret values through `/api/dashboard/summary`.
 
+The **Data** page is operational rather than a mockup. It reads the current
+product catalog from the configured company data and lets an authorized
+operator add a product through `POST /api/dashboard/products`. New records are
+stored in the SQLite database, become available to the running customer agent
+immediately, and are loaded again when the agent restarts. When
+`MANAGEMENT_AUTH_TOKEN` is configured, product creation requires the same
+management token.
+
 ### Telegram
 
 The same customer agent can reply through Telegram. Create a bot with BotFather, set `TELEGRAM_BOT_TOKEN`, and choose a long random `TELEGRAM_WEBHOOK_SECRET`. The application accepts Telegram updates at `POST /telegram/webhook` and validates the `X-Telegram-Bot-Api-Secret-Token` header before processing them.

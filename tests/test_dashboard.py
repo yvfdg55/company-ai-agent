@@ -45,3 +45,21 @@ def test_dashboard_data_endpoints_return_real_runtime_data(tmp_path):
     assert products.json["products"] == [{"Product Name": "منتج حقيقي", "Price": 25}]
     assert status.json["whatsapp"] is False
     assert "WHATSAPP_TOKEN" not in status.get_data(as_text=True)
+
+
+def test_dashboard_can_create_and_read_a_product(tmp_path):
+    database = str(tmp_path / "dashboard-products.db")
+    audit = AuditLog(database)
+    runtime = CustomerMessageRuntime(CustomerAgent([], audit), FakeChannel(), database, audit)
+    client = create_app(runtime, "verify").test_client()
+
+    created = client.post("/api/dashboard/products", json={
+        "product_name": "باقة أعمال", "price": 199, "stock": "متاح", "category": "خدمات"
+    })
+    assert created.status_code == 201
+    products = client.get("/api/dashboard/products")
+    assert products.json["products"] == [{
+        "Product Name": "باقة أعمال", "Category": "خدمات", "Price": 199.0,
+        "Stock": "متاح", "Description": ""
+    }]
+    assert runtime.agent.products[-1]["Product Name"] == "باقة أعمال"
