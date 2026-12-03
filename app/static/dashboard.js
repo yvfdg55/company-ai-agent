@@ -83,6 +83,19 @@
       toast('تمت إضافة المنتج');
     } catch (error) { status.textContent = `تعذر الحفظ: ${error.message}`; }
   });
+  const bulkDataForm = document.getElementById('bulk-data-form');
+  if (bulkDataForm) bulkDataForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const status = document.getElementById('bulk-data-status');
+    try {
+      const records = JSON.parse(new FormData(bulkDataForm).get('records') || '[]');
+      const response = await fetch('/api/dashboard/products/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(records) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'تعذر الاستيراد');
+      status.textContent = `تم استيراد ${result.imported} سجل ورفض ${result.rejected}`;
+      bulkDataForm.reset(); await loadProducts(); updateSummary(); toast('تمت إضافة البيانات');
+    } catch (error) { status.textContent = `تعذر الاستيراد: ${error.message}`; }
+  });
   updateSummary();
   document.getElementById('refresh-btn').addEventListener('click', () => { updateSummary(); loadMessages(); loadProducts(); toast('تم تحديث البيانات الحقيقية'); });
   document.getElementById('refresh-messages').addEventListener('click', () => { loadMessages(); toast('تم تحديث المحادثات'); });

@@ -181,6 +181,48 @@ def create_app(
                 db.commit()
         return jsonify({"status": "synced", "imported": imported}), 200
 
+    @app.post("/api/dashboard/products/import")
+    def import_dashboard_products() -> Any:
+        if management_token and not _management_token_is_valid(management_token):
+            return jsonify({"error": "management_authentication_required"}), 401
+        active_runtime = runtime or telegram_runtime
+        database = getattr(active_runtime, "database", "")
+        if not database:
+            return jsonify({"error": "database_unavailable"}), 503
+        body = request.get_json(silent=True)
+        records = body.get("data", body.get("records", body)) if isinstance(body, dict) else body
+        if not isinstance(records, list):
+            return jsonify({"error": "expected_json_array"}), 400
+        agent = getattr(active_runtime, "agent", None)
+        imported = 0
+        rejected = 0
+        with sqlite3.connect(database) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS dashboard_products (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, product_name TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT '', price REAL NOT NULL,
+                stock TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+            )""")
+            for item in records:
+                if not isinstance(item, dict):
+                    rejected += 1
+                    continue
+                name = str(item.get("Product Name", item.get("name", item.get("title", "")))).strip()
+                try:
+                    price = float(item.get("Price", item.get("price")))
+                except (TypeError, ValueError):
+                    rejected += 1
+                    continue
+                if not name or price < 0:
+                    rejected += 1
+                    continue
+                product = {"Product Name": name, "Category": str(item.get("Category", item.get("category", ""))).strip(), "Price": price, "Stock": str(item.get("Stock", item.get("stock", ""))).strip(), "Description": str(item.get("Description", item.get("description", ""))).strip()}
+                db.execute("INSERT INTO dashboard_products(product_name, category, price, stock, description, created_at) VALUES (?, ?, ?, ?, ?, ?)", (product["Product Name"], product["Category"], product["Price"], product["Stock"], product["Description"], datetime.now(timezone.utc).isoformat()))
+                if hasattr(agent, "products"):
+                    agent.products.append(product)
+                imported += 1
+            db.commit()
+        return jsonify({"status": "imported", "imported": imported, "rejected": rejected}), 201
+
     @app.post("/api/dashboard/products")
     def add_dashboard_product() -> Any:
         if management_token and not _management_token_is_valid(management_token):

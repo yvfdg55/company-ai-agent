@@ -77,3 +77,18 @@ def test_data_status_reports_unconfigured_sources_truthfully(tmp_path, monkeypat
     assert status.json["company_file"]["records"] == 0
     assert status.json["json_api"]["configured"] is False
     assert client.post("/api/dashboard/products/sync").status_code == 400
+
+
+def test_dashboard_imports_multiple_products_from_json(tmp_path):
+    database = str(tmp_path / "dashboard-import.db")
+    audit = AuditLog(database)
+    runtime = CustomerMessageRuntime(CustomerAgent([], audit), FakeChannel(), database, audit)
+    client = create_app(runtime, "verify").test_client()
+
+    response = client.post("/api/dashboard/products/import", json=[
+        {"name": "منتج 1", "price": 10, "stock": 4},
+        {"name": "سجل غير صالح", "price": "ليس رقمًا"},
+    ])
+    assert response.status_code == 201
+    assert response.json == {"status": "imported", "imported": 1, "rejected": 1}
+    assert len(client.get("/api/dashboard/products").json["products"]) == 1
