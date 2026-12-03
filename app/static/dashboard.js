@@ -37,6 +37,7 @@
       setChannelStatus('status-whatsapp', status.whatsapp);
       setChannelStatus('status-telegram', status.telegram);
       setChannelStatus('status-ollama', status.ollama, 'غير معروف');
+      setChannelStatus('status-external-api', status.external_api, 'غير مفعّل');
       const source = document.getElementById('source-company-status');
       if (source) { source.textContent = data.products ? `${data.products} سجل` : 'متصل'; source.className = 'channel-status connected'; }
       const activity = document.getElementById('activity-summary');

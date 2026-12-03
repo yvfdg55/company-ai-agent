@@ -84,6 +84,30 @@ Required integrations include:
 - An Excel file or Google Sheets service account
 - WhatsApp Cloud API credentials
 
+### Any external AI API
+
+The customer agent supports any provider that implements the OpenAI-compatible
+`POST /chat/completions` contract. This includes OpenAI-compatible gateways and
+services such as OpenRouter, Groq, Together, Azure-compatible endpoints, and
+private company APIs. Set the provider and endpoint in the server environment;
+the dashboard only stores form values locally and never uploads secrets:
+
+```env
+CUSTOMER_AGENT_PROVIDER=external_api
+CUSTOMER_AGENT_API_URL=https://api.example.com/v1
+CUSTOMER_AGENT_API_KEY_ENV=CUSTOMER_AGENT_API_KEY
+CUSTOMER_AGENT_API_MODEL=your-model-name
+CUSTOMER_AGENT_API_TIMEOUT=60
+CUSTOMER_AGENT_API_KEY=replace-this-only-in-the-runtime-environment
+```
+
+The URL may be either a base URL such as `https://api.example.com/v1` or the
+full `.../chat/completions` URL. The API key is read using the variable named
+by `CUSTOMER_AGENT_API_KEY_ENV`, sent only in the outbound request, and never
+returned by the dashboard or written to GitHub. The agent sends the ranked
+company-data context in the user message so the external model can answer
+grounded customer questions. Restart the Flask process after changing `.env`.
+
 ## Local startup
 
 Run the notebook cells in order, test the local agent, configure the WhatsApp credentials, then call:

@@ -7,6 +7,7 @@ from ..audit import AuditLog
 from ..config import Settings
 from ..data.company import CompanyDataStore
 from ..llm.ollama import OllamaClient
+from .providers import ExternalAPIProvider, provider_from_env
 from ..models import IncomingMessage
 from ..tool_registry import ToolRegistry
 from ..tools.customer_actions import create_support_ticket, save_order_draft
@@ -36,7 +37,11 @@ class CustomerAgent:
         validation = store.validate()
         if not validation["ok"]:
             raise ValueError("Company data validation failed: " + "; ".join(validation["errors"]))
-        llm = OllamaClient(settings.ollama_url, settings.ollama_model)
+        provider_settings = provider_from_env("customer", settings.customer_agent_provider)
+        if provider_settings.mode == "external_api":
+            llm = ExternalAPIProvider(provider_settings)
+        else:
+            llm = OllamaClient(settings.ollama_url, settings.ollama_model)
         return cls(store.all(), AuditLog(settings.database), llm=llm)
 
     def respond(self, message: IncomingMessage) -> str:

@@ -38,3 +38,22 @@ def test_external_provider_uses_openai_compatible_api_without_logging_key(monkey
     _, kwargs = session.calls[0]
     assert kwargs["headers"]["Authorization"] == "Bearer secret-value"
     assert kwargs["json"]["model"] == "company-model"
+
+
+def test_external_provider_accepts_base_api_url(monkeypatch):
+    monkeypatch.setenv("TEST_AGENT_SECRET", "secret-value")
+    session = FakeSession()
+    provider = ExternalAPIProvider(
+        ProviderSettings(
+            name="customer",
+            mode="external_api",
+            endpoint="https://api.example.test/v1",
+            api_key_env="TEST_AGENT_SECRET",
+            model="company-model",
+        ),
+        session=session,
+    )
+    provider.answer("ما السعر؟", context=[{"Product Name": "منتج"}])
+    args, kwargs = session.calls[0]
+    assert args[0] == "https://api.example.test/v1/chat/completions"
+    assert "منتج" in kwargs["json"]["messages"][1]["content"]

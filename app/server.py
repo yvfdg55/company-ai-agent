@@ -91,10 +91,12 @@ def create_app(
 
     @app.get("/api/dashboard/settings-status")
     def dashboard_settings_status() -> Any:
+        external_api = os.getenv("CUSTOMER_AGENT_PROVIDER", "local") == "external_api"
         return jsonify({
             "whatsapp": bool(os.getenv("WHATSAPP_TOKEN") and os.getenv("PHONE_NUMBER_ID") and os.getenv("WHATSAPP_APP_SECRET") and os.getenv("WHATSAPP_VERIFY_TOKEN")),
             "telegram": bool(os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_WEBHOOK_SECRET")),
             "ollama": bool(os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")),
+            "external_api": external_api and bool(os.getenv("CUSTOMER_AGENT_API_URL") and os.getenv("CUSTOMER_AGENT_API_MODEL")),
             "model": os.getenv("OLLAMA_MODEL", "qwen3:8b"),
             "database": getattr(runtime or telegram_runtime, "database", ""),
         })

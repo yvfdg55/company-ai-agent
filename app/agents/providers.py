@@ -41,26 +41,39 @@ class ExternalAPIProvider:
         self.settings = settings
         self.session = session
 
+    def health(self) -> bool:
+        """Return configuration readiness without exposing or logging the API key."""
+        return bool(self.settings.endpoint and self.settings.model)
+
+    def _endpoint(self) -> str:
+        endpoint = self.settings.endpoint.rstrip("/")
+        if endpoint.endswith("/chat/completions"):
+            return endpoint
+        return endpoint + "/chat/completions"
+
     def _api_key(self) -> str:
         if not self.settings.api_key_env:
             return ""
         return os.getenv(self.settings.api_key_env, "")
 
-    def _answer(self, text: str) -> str:
+    def _answer(self, text: str, context: list[dict[str, Any]] | None = None) -> str:
         headers = {"Content-Type": "application/json"}
         api_key = self._api_key()
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
+        grounded_text = text
+        if context:
+            grounded_text += f"\n\nسياق الشركة الموثق (لا تخترع معلومات خارجه):\n{context}"
         payload = {
             "model": self.settings.model,
             "stream": False,
             "messages": [
                 {"role": "system", "content": self.settings.system_prompt},
-                {"role": "user", "content": text},
+                {"role": "user", "content": grounded_text},
             ],
         }
         response = self.session.post(
-            self.settings.endpoint,
+            self._endpoint(),
             json=payload,
             headers=headers,
             timeout=self.settings.timeout,
@@ -75,8 +88,8 @@ class ExternalAPIProvider:
     def respond(self, message: IncomingMessage) -> str:
         return self._answer(message.text)
 
-    def answer(self, question: str, use_llm: bool = True) -> str:
-        return self._answer(question)
+    def answer(self, question: str, context: list[dict[str, Any]] | None = None, use_llm: bool = True) -> str:
+        return self._answer(question, context)
 
 
 def provider_from_env(agent_name: str, default_mode: str = "local") -> ProviderSettings:
