@@ -76,8 +76,23 @@ class CustomerAgent:
             return "المنتجات المطابقة في بيانات الشركة: " + ", ".join(name for name in names if name)
         if self.llm and self.llm.health():
             context = rank_records(self.products, text, 8)
+            context.extend(self._company_policies())
             try:
                 return self.llm.answer(text, context)
             except Exception:
                 pass
         return "أستطيع مساعدتك في المنتجات والأسعار أو تسجيل طلب دعم أو حفظ مسودة طلب للمراجعة."
+
+    def _company_policies(self) -> list[dict[str, Any]]:
+        """Load the latest company policies as grounded model context."""
+        try:
+            with sqlite3.connect(self.audit.database) as db:
+                rows = db.execute(
+                    "SELECT title, content FROM company_policies ORDER BY id DESC LIMIT 30"
+                ).fetchall()
+        except sqlite3.OperationalError:
+            return []
+        return [
+            {"source": "company_policy", "title": title, "content": content}
+            for title, content in rows
+        ]

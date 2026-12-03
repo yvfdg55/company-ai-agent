@@ -108,3 +108,18 @@ def test_dashboard_imports_external_json_file(tmp_path):
     assert response.status_code == 201
     assert response.json["imported"] == 1
     assert client.get("/api/dashboard/products").json["products"][0]["Product Name"] == "ملف خارجي"
+
+
+def test_company_policy_is_saved_and_loaded_into_agent_context(tmp_path):
+    database = str(tmp_path / "dashboard-policy.db")
+    audit = AuditLog(database)
+    runtime = CustomerMessageRuntime(CustomerAgent([], audit), FakeChannel(), database, audit)
+    client = create_app(runtime, "verify").test_client()
+
+    response = client.post("/api/dashboard/policies", json={
+        "title": "الاسترجاع", "content": "يسمح بالاسترجاع خلال 14 يومًا مع الفاتورة."
+    })
+    assert response.status_code == 201
+    policies = client.get("/api/dashboard/policies").json["policies"]
+    assert policies[0]["title"] == "الاسترجاع"
+    assert "14 يومًا" in runtime.agent._company_policies()[0]["content"]

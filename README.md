@@ -208,6 +208,12 @@ format through `POST /api/dashboard/products/import-file`. Uploads are limited
 to 10 MB, parsed in memory, validated, and stored as normalized product rows;
 the original file is not committed or retained by the application.
 
+Company policies can be entered from the **سياسات الشركة للنموذج** section.
+Policies are stored in the `company_policies` SQLite table and appended to the
+grounded context sent to the selected model. This is a live knowledge base,
+not model fine-tuning: changing a policy takes effect for subsequent answers
+without retraining or changing model weights.
+
 The page does not claim that a source is connected merely because its card is
 visible. It reports zero records as unconnected and can synchronize a real
 JSON source when the server is configured with `DATA_API_URL` (the endpoint may
