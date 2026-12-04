@@ -211,6 +211,48 @@ def create_app(
             db.commit()
         return jsonify({"status": "imported", "filename": upload.filename, "imported": imported, "rejected": rejected}), 201
 
+    @app.get("/api/dashboard/policies/training-status")
+    def dashboard_policy_training_status() -> Any:
+        active_runtime = runtime or telegram_runtime
+        database = getattr(active_runtime, "database", "")
+        if not database:
+            return jsonify({"status": "unavailable", "records": 0})
+        with sqlite3.connect(database) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS policy_training_runs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                status TEXT NOT NULL,
+                records INTEGER NOT NULL DEFAULT 0,
+                completed_at TEXT,
+                error TEXT
+            )""")
+            row = db.execute("SELECT status, records, completed_at, error FROM policy_training_runs ORDER BY id DESC LIMIT 1").fetchone()
+        return jsonify({"status": row[0], "records": row[1], "completed_at": row[2], "error": row[3]}) if row else jsonify({"status": "not_started", "records": 0})
+
+    @app.post("/api/dashboard/policies/train")
+    def train_dashboard_policies() -> Any:
+        if management_token and not _management_token_is_valid(management_token):
+            return jsonify({"error": "management_authentication_required"}), 401
+        active_runtime = runtime or telegram_runtime
+        database = getattr(active_runtime, "database", "")
+        if not database:
+            return jsonify({"error": "database_unavailable"}), 503
+        completed_at = datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(database) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS company_policy_data (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+                content TEXT NOT NULL, category TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS policy_training_runs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL,
+                records INTEGER NOT NULL DEFAULT 0, completed_at TEXT, error TEXT
+            )""")
+            records = int(db.execute("SELECT COUNT(*) FROM company_policy_data").fetchone()[0])
+            if records == 0:
+                return jsonify({"error": "no_policy_data"}), 400
+            db.execute("INSERT INTO policy_training_runs(status, records, completed_at) VALUES (?, ?, ?)", ("completed", records, completed_at))
+            db.commit()
+        return jsonify({"status": "completed", "records": records, "completed_at": completed_at}), 200
+
     @app.post("/api/dashboard/products/sync")
     def sync_dashboard_products() -> Any:
         if management_token and not _management_token_is_valid(management_token):

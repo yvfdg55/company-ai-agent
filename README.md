@@ -217,7 +217,12 @@ The Data page also accepts company policy and FAQ knowledge files through
 `السؤال` and `الإجابة` columns or `title` and `content` columns; `التصنيف` or
 `category` is optional. The records are stored in `company_policy_data` and
 included in the grounded context sent to the selected model. This is live
-context, not fine-tuning.
+context, not fine-tuning. The dashboard provides a **تدريب النموذج على بيانات
+السياسات** button that validates and registers a completed policy-context
+preparation run in `policy_training_runs`, then displays the record count and
+completion signal. Since Ollama and OpenAI-compatible APIs do not expose a
+common fine-tuning operation through this application, the button does not
+claim to modify model weights.
 
 The page does not claim that a source is connected merely because its card is
 visible. It reports zero records as unconnected and can synchronize a real

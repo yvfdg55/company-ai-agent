@@ -142,3 +142,9 @@ def test_dashboard_imports_company_policy_data_from_csv(tmp_path):
     policies = client.get("/api/dashboard/policies").json["policies"]
     assert policies[0]["title"] == "ما سياسة الاسترجاع؟"
     assert "14 يومًا" in policies[0]["content"]
+
+    training = client.post("/api/dashboard/policies/train")
+    assert training.status_code == 200
+    assert training.json["status"] == "completed"
+    assert training.json["records"] == 1
+    assert client.get("/api/dashboard/policies/training-status").json["status"] == "completed"

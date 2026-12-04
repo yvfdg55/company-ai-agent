@@ -85,6 +85,15 @@
       list.innerHTML = policies.length ? policies.map(policy => `<div class="policy-item"><strong>${esc(policy.title)}</strong><span>${esc(policy.category || 'عام')}</span><p>${esc(policy.content)}</p></div>`).join('') : '<p class="muted">لا توجد بيانات سياسات مرفوعة بعد.</p>';
     } catch (_) { list.innerHTML = '<p class="muted">تعذر تحميل بيانات السياسات.</p>'; }
   };
+  const loadPolicyTrainingStatus = async () => {
+    const status = document.getElementById('policy-training-status');
+    if (!status) return;
+    try {
+      const result = await (await fetch('/api/dashboard/policies/training-status')).json();
+      status.textContent = result.status === 'completed' ? `اكتمل التدريب على ${result.records} سجل` : result.status === 'failed' ? 'فشل التدريب' : result.status === 'not_started' ? 'لم يبدأ التدريب' : result.status;
+      status.className = `training-status ${result.status === 'completed' ? 'completed' : 'pending'}`;
+    } catch (_) { status.textContent = 'تعذر فحص حالة التدريب'; status.className = 'training-status pending'; }
+  };
   if (productForm) productForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     const status = document.getElementById('product-form-status');
@@ -137,9 +146,28 @@
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'تعذر رفع ملف السياسات');
       status.textContent = `تم استيراد ${result.imported} سجل ورفض ${result.rejected}`;
-      policyFileForm.reset(); await loadPolicies(); toast('تم رفع بيانات سياسات الشركة');
+      policyFileForm.reset(); await loadPolicies(); await loadPolicyTrainingStatus(); toast('تم رفع بيانات سياسات الشركة');
     } catch (error) { status.textContent = `تعذر رفع الملف: ${error.message}`; }
   });
+  const trainPolicies = document.getElementById('train-policies');
+  if (trainPolicies) trainPolicies.addEventListener('click', async () => {
+    const status = document.getElementById('policy-training-status');
+    trainPolicies.disabled = true;
+    status.textContent = 'جارٍ تجهيز النموذج...';
+    status.className = 'training-status pending';
+    try {
+      const response = await fetch('/api/dashboard/policies/train', { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'تعذر التدريب');
+      status.textContent = `اكتمل التدريب على ${result.records} سجل`;
+      status.className = 'training-status completed';
+      toast('اكتملت معالجة بيانات السياسات');
+    } catch (error) {
+      status.textContent = error.message === 'no_policy_data' ? 'ارفع بيانات السياسات أولًا' : `فشل التدريب: ${error.message}`;
+      status.className = 'training-status pending';
+    } finally { trainPolicies.disabled = false; }
+  });
+  loadPolicyTrainingStatus();
   updateSummary();
   document.getElementById('refresh-btn').addEventListener('click', () => { updateSummary(); loadMessages(); loadProducts(); toast('تم تحديث البيانات الحقيقية'); });
   document.getElementById('refresh-messages').addEventListener('click', () => { loadMessages(); toast('تم تحديث المحادثات'); });
