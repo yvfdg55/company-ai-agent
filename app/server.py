@@ -106,17 +106,22 @@ def create_app(
                     created_at TEXT NOT NULL
                 )""")
                 rows = db.execute(
-                    "SELECT product_name, category, price, stock, description FROM dashboard_products ORDER BY id"
+                    "SELECT id, product_name, category, price, stock, description FROM dashboard_products ORDER BY id"
                 ).fetchall()
             existing = {(str(item.get("Product Name", item.get("product_name", ""))), str(item.get("Price", item.get("price", "")))) for item in products}
             for row in rows:
-                key = (row[0], str(row[2]))
+                key = (row[1], str(row[3]))
                 if key not in existing:
                     products.append({
-                        "Product Name": row[0], "Category": row[1], "Price": row[2],
-                        "Stock": row[3], "Description": row[4]
+                        "id": row[0], "Product Name": row[1], "Category": row[2], "Price": row[3],
+                        "Stock": row[4], "Description": row[5]
                     })
                     existing.add(key)
+                else:
+                    for item in products:
+                        if (str(item.get("Product Name", item.get("product_name", ""))), str(item.get("Price", item.get("price", "")))) == key:
+                            item.setdefault("id", row[0])
+                            break
         company_file_exists = Path(os.getenv("EXCEL_FILE", "company.xlsx")).expanduser().exists()
         source = "company_data" if company_file_exists and products else ("database" if products else "none")
         return jsonify({"products": products, "source": source})
@@ -134,6 +139,77 @@ def create_app(
             "database": {"configured": bool(database), "exists": bool(database and Path(database).expanduser().exists())},
             "json_api": {"configured": bool(api_url), "url": api_url if api_url else "", "records": 0},
         })
+
+    @app.get("/api/dashboard/policies")
+    def dashboard_policies() -> Any:
+        active_runtime = runtime or telegram_runtime
+        database = getattr(active_runtime, "database", "")
+        if not database:
+            return jsonify({"policies": []})
+        with sqlite3.connect(database) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS company_policy_data (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            )""")
+            db.row_factory = sqlite3.Row
+            rows = db.execute("SELECT id, title, content, category, created_at FROM company_policy_data ORDER BY id DESC").fetchall()
+        return jsonify({"policies": [dict(row) for row in rows]})
+
+    @app.post("/api/dashboard/policies/import-file")
+    def import_dashboard_policy_file() -> Any:
+        if management_token and not _management_token_is_valid(management_token):
+            return jsonify({"error": "management_authentication_required"}), 401
+        upload = request.files.get("file")
+        if upload is None or not upload.filename:
+            return jsonify({"error": "file_required"}), 400
+        if request.content_length and request.content_length > 10 * 1024 * 1024:
+            return jsonify({"error": "file_too_large"}), 413
+        suffix = Path(upload.filename).suffix.lower()
+        try:
+            if suffix == ".csv":
+                text = io.TextIOWrapper(upload.stream, encoding="utf-8-sig")
+                records = list(csv.DictReader(text))
+            elif suffix in {".xlsx", ".xlsm"}:
+                from openpyxl import load_workbook
+                workbook = load_workbook(upload.stream, read_only=True, data_only=True)
+                rows = list(workbook.active.iter_rows(values_only=True))
+                workbook.close()
+                headers = [str(value or "").strip() for value in (rows[0] if rows else [])]
+                records = [{headers[i]: row[i] if i < len(row) else "" for i in range(len(headers)) if headers[i]} for row in rows[1:]]
+            else:
+                return jsonify({"error": "unsupported_file_type", "allowed": [".csv", ".xlsx", ".xlsm"]}), 400
+        except (ValueError, UnicodeDecodeError, KeyError) as exc:
+            return jsonify({"error": "file_parse_error", "detail": str(exc)}), 400
+        active_runtime = runtime or telegram_runtime
+        database = getattr(active_runtime, "database", "")
+        if not database:
+            return jsonify({"error": "database_unavailable"}), 503
+        imported = rejected = 0
+        with sqlite3.connect(database) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS company_policy_data (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            )""")
+            for item in records:
+                if not isinstance(item, dict):
+                    rejected += 1
+                    continue
+                title = str(item.get("title", item.get("Title", item.get("question", item.get("السؤال", ""))))).strip()
+                content = str(item.get("content", item.get("Content", item.get("answer", item.get("الإجابة", ""))))).strip()
+                category = str(item.get("category", item.get("Category", item.get("التصنيف", "")))).strip()
+                if not title or not content:
+                    rejected += 1
+                    continue
+                db.execute("INSERT INTO company_policy_data(title, content, category, created_at) VALUES (?, ?, ?, ?)", (title, content, category, datetime.now(timezone.utc).isoformat()))
+                imported += 1
+            db.commit()
+        return jsonify({"status": "imported", "filename": upload.filename, "imported": imported, "rejected": rejected}), 201
 
     @app.post("/api/dashboard/products/sync")
     def sync_dashboard_products() -> Any:
@@ -285,6 +361,30 @@ def create_app(
                 imported += 1
             db.commit()
         return jsonify({"status": "imported", "filename": upload.filename, "imported": imported, "rejected": rejected}), 201
+
+    @app.delete("/api/dashboard/products/<int:product_id>")
+    def delete_dashboard_product(product_id: int) -> Any:
+        if management_token and not _management_token_is_valid(management_token):
+            return jsonify({"error": "management_authentication_required"}), 401
+        active_runtime = runtime or telegram_runtime
+        database = getattr(active_runtime, "database", "")
+        if not database:
+            return jsonify({"error": "database_unavailable"}), 503
+        with sqlite3.connect(database) as db:
+            row = db.execute("SELECT product_name, price FROM dashboard_products WHERE id = ?", (product_id,)).fetchone()
+            if row is None:
+                return jsonify({"error": "product_not_found"}), 404
+            db.execute("DELETE FROM dashboard_products WHERE id = ?", (product_id,))
+            db.commit()
+        agent = getattr(active_runtime, "agent", None)
+        if hasattr(agent, "customer_agent"):
+            agent = agent.customer_agent
+        if hasattr(agent, "products"):
+            agent.products[:] = [item for item in agent.products if not (
+                str(item.get("Product Name", item.get("product_name", ""))) == str(row[0])
+                and str(item.get("Price", item.get("price", ""))) == str(row[1])
+            )]
+        return jsonify({"status": "deleted", "product_id": product_id}), 200
 
     @app.post("/api/dashboard/products")
     def add_dashboard_product() -> Any:

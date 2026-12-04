@@ -208,7 +208,16 @@ format through `POST /api/dashboard/products/import-file`. Uploads are limited
 to 10 MB, parsed in memory, validated, and stored as normalized product rows;
 the original file is not committed or retained by the application. The file must
 contain a product name and numeric price; category, stock, and description are
-optional.
+optional. Products saved in SQLite can be deleted from the table through
+`DELETE /api/dashboard/products/<id>`; the deletion also removes the product
+from the running agent.
+
+The Data page also accepts company policy and FAQ knowledge files through
+`POST /api/dashboard/policies/import-file`. Use CSV, XLSX, or XLSM with either
+`السؤال` and `الإجابة` columns or `title` and `content` columns; `التصنيف` or
+`category` is optional. The records are stored in `company_policy_data` and
+included in the grounded context sent to the selected model. This is live
+context, not fine-tuning.
 
 The page does not claim that a source is connected merely because its card is
 visible. It reports zero records as unconnected and can synchronize a real

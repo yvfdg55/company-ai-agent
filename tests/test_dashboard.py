@@ -61,10 +61,15 @@ def test_dashboard_can_create_and_read_a_product(tmp_path):
     assert created.status_code == 201
     products = client.get("/api/dashboard/products")
     assert products.json["products"] == [{
-        "Product Name": "باقة أعمال", "Category": "خدمات", "Price": 199.0,
+        "id": 1, "Product Name": "باقة أعمال", "Category": "خدمات", "Price": 199.0,
         "Stock": "متاح", "Description": ""
     }]
     assert runtime.agent.products[-1]["Product Name"] == "باقة أعمال"
+
+    deleted = client.delete("/api/dashboard/products/1")
+    assert deleted.status_code == 200
+    assert client.get("/api/dashboard/products").json["products"] == []
+    assert runtime.agent.products == []
 
 
 def test_data_status_reports_unconfigured_sources_truthfully(tmp_path, monkeypatch):
@@ -121,3 +126,19 @@ def test_dashboard_rejects_json_upload_after_switch_to_tabular_files(tmp_path):
     }, content_type="multipart/form-data")
     assert response.status_code == 400
     assert response.json["allowed"] == [".csv", ".xlsx", ".xlsm"]
+
+
+def test_dashboard_imports_company_policy_data_from_csv(tmp_path):
+    database = str(tmp_path / "dashboard-policy-data.db")
+    audit = AuditLog(database)
+    runtime = CustomerMessageRuntime(CustomerAgent([], audit), FakeChannel(), database, audit)
+    client = create_app(runtime, "verify").test_client()
+
+    response = client.post("/api/dashboard/policies/import-file", data={
+        "file": (io.BytesIO("السؤال,الإجابة,التصنيف\nما سياسة الاسترجاع؟,الاسترجاع خلال 14 يومًا,المبيعات\n".encode("utf-8")), "policies.csv")
+    }, content_type="multipart/form-data")
+    assert response.status_code == 201
+    assert response.json["imported"] == 1
+    policies = client.get("/api/dashboard/policies").json["policies"]
+    assert policies[0]["title"] == "ما سياسة الاسترجاع؟"
+    assert "14 يومًا" in policies[0]["content"]

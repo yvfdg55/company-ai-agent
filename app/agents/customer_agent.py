@@ -77,6 +77,22 @@ class CustomerAgent:
         if self.llm and self.llm.health():
             context = rank_records(self.products, text, 8)
             try:
+                with sqlite3.connect(self.audit.database) as db:
+                    policy_rows = db.execute(
+                        "SELECT title, content, category FROM company_policy_data ORDER BY id DESC LIMIT 50"
+                    ).fetchall()
+                context.extend(
+                    {
+                        "source": "company_policy_data",
+                        "title": title,
+                        "content": content,
+                        "category": category,
+                    }
+                    for title, content, category in policy_rows
+                )
+            except sqlite3.OperationalError:
+                pass
+            try:
                 return self.llm.answer(text, context)
             except Exception:
                 pass
