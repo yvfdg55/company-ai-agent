@@ -413,6 +413,15 @@ def create_app(
         if not database:
             return jsonify({"error": "database_unavailable"}), 503
         with sqlite3.connect(database) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS dashboard_products (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                product_name TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT '',
+                price REAL NOT NULL,
+                stock TEXT NOT NULL DEFAULT '',
+                description TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            )""")
             row = db.execute("SELECT product_name, price FROM dashboard_products WHERE id = ?", (product_id,)).fetchone()
             if row is None:
                 return jsonify({"error": "product_not_found"}), 404

@@ -72,6 +72,17 @@ def test_dashboard_can_create_and_read_a_product(tmp_path):
     assert runtime.agent.products == []
 
 
+def test_dashboard_delete_missing_product_returns_not_found_on_new_database(tmp_path):
+    database = str(tmp_path / "dashboard-empty-delete.db")
+    audit = AuditLog(database)
+    runtime = CustomerMessageRuntime(CustomerAgent([], audit), FakeChannel(), database, audit)
+    client = create_app(runtime, "verify").test_client()
+
+    response = client.delete("/api/dashboard/products/999")
+    assert response.status_code == 404
+    assert response.json["error"] == "product_not_found"
+
+
 def test_data_status_reports_unconfigured_sources_truthfully(tmp_path, monkeypatch):
     database = str(tmp_path / "dashboard-status.db")
     audit = AuditLog(database)
