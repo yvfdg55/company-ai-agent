@@ -135,49 +135,6 @@ def create_app(
             "json_api": {"configured": bool(api_url), "url": api_url if api_url else "", "records": 0},
         })
 
-    @app.get("/api/dashboard/policies")
-    def dashboard_policies() -> Any:
-        active_runtime = runtime or telegram_runtime
-        database = getattr(active_runtime, "database", "")
-        if not database:
-            return jsonify({"policies": []})
-        with sqlite3.connect(database) as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS company_policies (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL,
-                content TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )""")
-            db.row_factory = sqlite3.Row
-            rows = db.execute("SELECT id, title, content, created_at FROM company_policies ORDER BY id DESC").fetchall()
-        return jsonify({"policies": [dict(row) for row in rows]})
-
-    @app.post("/api/dashboard/policies")
-    def add_dashboard_policy() -> Any:
-        if management_token and not _management_token_is_valid(management_token):
-            return jsonify({"error": "management_authentication_required"}), 401
-        active_runtime = runtime or telegram_runtime
-        database = getattr(active_runtime, "database", "")
-        if not database:
-            return jsonify({"error": "database_unavailable"}), 503
-        body = request.get_json(silent=True) or {}
-        title = str(body.get("title", "")).strip()
-        content = str(body.get("content", "")).strip()
-        if not title:
-            return jsonify({"error": "policy_title_required"}), 400
-        if not content:
-            return jsonify({"error": "policy_content_required"}), 400
-        with sqlite3.connect(database) as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS company_policies (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL,
-                content TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )""")
-            db.execute("INSERT INTO company_policies(title, content, created_at) VALUES (?, ?, ?)", (title, content, datetime.now(timezone.utc).isoformat()))
-            db.commit()
-        return jsonify({"status": "created", "title": title}), 201
-
     @app.post("/api/dashboard/products/sync")
     def sync_dashboard_products() -> Any:
         if management_token and not _management_token_is_valid(management_token):
@@ -280,10 +237,7 @@ def create_app(
             return jsonify({"error": "file_too_large"}), 413
         suffix = Path(upload.filename).suffix.lower()
         try:
-            if suffix == ".json":
-                payload = json.load(upload.stream)
-                records = payload.get("data", payload.get("records", payload)) if isinstance(payload, dict) else payload
-            elif suffix == ".csv":
+            if suffix == ".csv":
                 text = io.TextIOWrapper(upload.stream, encoding="utf-8-sig")
                 records = list(csv.DictReader(text))
             elif suffix in {".xlsx", ".xlsm"}:
@@ -294,7 +248,7 @@ def create_app(
                 headers = [str(value or "").strip() for value in (rows[0] if rows else [])]
                 records = [{headers[i]: row[i] if i < len(row) else "" for i in range(len(headers)) if headers[i]} for row in rows[1:]]
             else:
-                return jsonify({"error": "unsupported_file_type", "allowed": [".json", ".csv", ".xlsx", ".xlsm"]}), 400
+                return jsonify({"error": "unsupported_file_type", "allowed": [".csv", ".xlsx", ".xlsm"]}), 400
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError, KeyError) as exc:
             return jsonify({"error": "file_parse_error", "detail": str(exc)}), 400
         if not isinstance(records, list):

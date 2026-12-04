@@ -203,16 +203,12 @@ The same page also supports bulk entry through `POST /api/dashboard/products/imp
 Paste a JSON array of products, or an object with a `data`/`records` array;
 valid rows are saved and invalid rows are reported without stopping the import.
 
-External files can be uploaded from the same page in JSON, CSV, XLSX, or XLSM
+External data files can be uploaded from the same page in CSV, XLSX, or XLSM
 format through `POST /api/dashboard/products/import-file`. Uploads are limited
 to 10 MB, parsed in memory, validated, and stored as normalized product rows;
-the original file is not committed or retained by the application.
-
-Company policies can be entered from the **سياسات الشركة للنموذج** section.
-Policies are stored in the `company_policies` SQLite table and appended to the
-grounded context sent to the selected model. This is a live knowledge base,
-not model fine-tuning: changing a policy takes effect for subsequent answers
-without retraining or changing model weights.
+the original file is not committed or retained by the application. The file must
+contain a product name and numeric price; category, stock, and description are
+optional.
 
 The page does not claim that a source is connected merely because its card is
 visible. It reports zero records as unconnected and can synchronize a real

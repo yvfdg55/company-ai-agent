@@ -15,7 +15,7 @@
     document.getElementById('sidebar').classList.remove('open');
     if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
     if (name === 'conversations') loadMessages();
-    if (name === 'data') { loadProducts(); loadPolicies(); }
+    if (name === 'data') { loadProducts(); }
   };
   document.querySelectorAll('[data-view], [data-view-link]').forEach(item => item.addEventListener('click', () => showView(item.dataset.view || item.dataset.viewLink)));
   document.getElementById('mobile-menu').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('open'));
@@ -68,15 +68,6 @@
       body.innerHTML = rows.length ? rows.map(row => `<tr><td>${esc(row['Product Name'] || row.name || row.title)}</td><td>${esc(row.Category || row.category || '—')}</td><td>${esc(row.Price ?? row.price ?? '—')}</td><td>${esc(row.Stock ?? row.stock ?? '—')}</td><td><span class="table-pill active">متاح</span></td></tr>`).join('') : '<tr><td colspan="5" class="muted">لم يتم تحميل منتجات في CustomerAgent.</td></tr>';
     } catch (_) { body.innerHTML = '<tr><td colspan="5" class="muted">تعذر تحميل المنتجات.</td></tr>'; }
   };
-  const loadPolicies = async () => {
-    const list = document.getElementById('policies-list');
-    if (!list) return;
-    try {
-      const response = await fetch('/api/dashboard/policies');
-      const policies = (await response.json()).policies || [];
-      list.innerHTML = policies.length ? policies.map(policy => `<div class="policy-item"><strong>${esc(policy.title)}</strong><p>${esc(policy.content)}</p></div>`).join('') : '<p class="muted">لا توجد سياسات محفوظة بعد.</p>';
-    } catch (_) { list.innerHTML = '<p class="muted">تعذر تحميل السياسات.</p>'; }
-  };
   const productForm = document.getElementById('product-form');
   if (productForm) productForm.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -118,18 +109,6 @@
       status.textContent = `تم استيراد ${result.imported} سجل ورفض ${result.rejected}`;
       fileDataForm.reset(); await loadProducts(); updateSummary(); toast('تم رفع ملف البيانات');
     } catch (error) { status.textContent = `تعذر رفع الملف: ${error.message}`; }
-  });
-  const policyForm = document.getElementById('policy-form');
-  if (policyForm) policyForm.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const status = document.getElementById('policy-status');
-    const values = Object.fromEntries(new FormData(policyForm).entries());
-    try {
-      const response = await fetch('/api/dashboard/policies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'تعذر حفظ السياسة');
-      policyForm.reset(); status.textContent = 'تم حفظ السياسة وأصبحت جزءًا من سياق النموذج'; await loadPolicies(); toast('تم حفظ سياسة الشركة');
-    } catch (error) { status.textContent = `تعذر الحفظ: ${error.message}`; }
   });
   updateSummary();
   document.getElementById('refresh-btn').addEventListener('click', () => { updateSummary(); loadMessages(); loadProducts(); toast('تم تحديث البيانات الحقيقية'); });
