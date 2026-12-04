@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import requests
 
+from ..agents.prompts import CUSTOMER_AGENT_SYSTEM_PROMPT
+
 
 class OllamaClient:
     def __init__(self, base_url: str = "http://127.0.0.1:11434", model: str = "qwen3:8b", timeout: int = 90):
@@ -18,11 +20,7 @@ class OllamaClient:
             return False
 
     def answer(self, question: str, context: list[dict]) -> str:
-        system = (
-            "أنت وكيل خدمة عملاء. استخدم سياق الشركة فقط. "
-            "لا تخترع سعرًا أو مخزونًا أو سياسة. إذا لم توجد المعلومة فقل إنها غير متاحة "
-            "وحول الحالة لموظف. لا تؤكد شراءً ولا تطلب بيانات بطاقة. أجب بلغة العميل."
-        )
+        system = CUSTOMER_AGENT_SYSTEM_PROMPT
         payload = {
             "model": self.model,
             "stream": False,

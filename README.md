@@ -106,7 +106,12 @@ full `.../chat/completions` URL. The API key is read using the variable named
 by `CUSTOMER_AGENT_API_KEY_ENV`, sent only in the outbound request, and never
 returned by the dashboard or written to GitHub. The agent sends the ranked
 company-data context in the user message so the external model can answer
-grounded customer questions. Restart the Flask process after changing `.env`.
+grounded customer questions. The Arabic customer-service and product-marketing
+system prompt is defined in `app/agents/prompts.py` and is used by both Ollama
+and the external API provider. It welcomes customers, answers general questions,
+recommends available products politely, and forbids invented prices or policies.
+For external providers it can be overridden with `CUSTOMER_AGENT_SYSTEM_PROMPT`
+in the runtime environment. Restart the Flask process after changing `.env`.
 
 ## Local startup
 

@@ -38,6 +38,8 @@ def test_external_provider_uses_openai_compatible_api_without_logging_key(monkey
     _, kwargs = session.calls[0]
     assert kwargs["headers"]["Authorization"] == "Bearer secret-value"
     assert kwargs["json"]["model"] == "company-model"
+    assert "مسوق محترف" in kwargs["json"]["messages"][0]["content"]
+    assert "أهلًا وسهلًا بك" in kwargs["json"]["messages"][0]["content"]
 
 
 def test_external_provider_accepts_base_api_url(monkeypatch):

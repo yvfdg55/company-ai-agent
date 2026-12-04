@@ -12,6 +12,7 @@ from typing import Any
 import requests
 
 from ..models import IncomingMessage
+from .prompts import CUSTOMER_AGENT_SYSTEM_PROMPT
 
 
 @dataclass(frozen=True)
@@ -22,7 +23,7 @@ class ProviderSettings:
     api_key_env: str = ""
     model: str = ""
     timeout: int = 60
-    system_prompt: str = "أجب اعتمادًا على بيانات الشركة الموثقة فقط."
+    system_prompt: str = CUSTOMER_AGENT_SYSTEM_PROMPT
 
     def validate(self) -> None:
         if self.mode not in {"local", "external_api"}:
@@ -104,6 +105,6 @@ def provider_from_env(agent_name: str, default_mode: str = "local") -> ProviderS
         timeout=int(os.getenv(f"{prefix}_AGENT_API_TIMEOUT", "60")),
         system_prompt=os.getenv(
             f"{prefix}_AGENT_SYSTEM_PROMPT",
-            "أجب اعتمادًا على بيانات الشركة الموثقة فقط.",
+            CUSTOMER_AGENT_SYSTEM_PROMPT,
         ),
     )
